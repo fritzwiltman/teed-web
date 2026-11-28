@@ -272,7 +272,8 @@ const ROLE_NAME: Record<Role, string> = {
     .columns {
       display: flex;
       justify-content: space-between;
-      padding: 0 var(--s4) var(--s1);
+      /* Room above the headers now the card's title sits outside it. */
+      padding: var(--s3) var(--s4) var(--s1);
       font-size: 12px;
       font-weight: 600;
       letter-spacing: 1px;

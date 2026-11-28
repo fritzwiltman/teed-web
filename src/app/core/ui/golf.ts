@@ -832,13 +832,16 @@ export interface HoleCardCellView {
   dots: number;
   pickedUp: boolean;
   note: string;
+  /** Under par: drawn in red. */
+  under?: boolean;
 }
 
 /**
  * The group's whole card, hole by hole: a row per hole (Out, In and Total rows bold), a column
  * per player. Each cell is the strokes with the strokes received as dots, "PU" for a pickup, and
- * a small line for what a game made of the hole. `highlight` tints one player's column (the row
- * tapped on the board). It sits in a ui-sheet.
+ * a small line for what a game made of the hole; under par is red. `highlight` tints one
+ * player's column. With `tappable`, a hole's row is a button that emits `holeTapped` (the
+ * scorecard goes to that hole).
  */
 @Component({
   selector: 'ui-hole-card',
@@ -857,11 +860,23 @@ export interface HoleCardCellView {
       <tbody>
         @for (row of rows(); track row.label) {
           <tr [class.total]="row.total">
-            <th scope="row" class="hole">{{ row.label }}</th>
+            <th scope="row" class="hole">
+              @if (tappable() && row.hole) {
+                <button
+                  type="button"
+                  [attr.aria-label]="'Hole ' + row.label"
+                  (click)="holeTapped.emit(row.hole)"
+                >
+                  {{ row.label }}
+                </button>
+              } @else {
+                {{ row.label }}
+              }
+            </th>
             <td class="par">{{ row.par }}</td>
             @for (cell of row.cells; track $index) {
               <td [class.on]="$index === highlight()">
-                <span class="strokes">
+                <span class="strokes" [class.under]="cell.under">
                   {{ cell.strokes }}
                   @if (cell.dots) {
                     <span class="dots" [attr.aria-label]="cell.dots + ' strokes received'">{{
@@ -897,9 +912,21 @@ export interface HoleCardCellView {
     }
     th,
     td {
-      padding: 6px var(--s2);
+      padding: var(--s2);
       text-align: center;
       white-space: nowrap;
+    }
+    .hole button {
+      min-width: var(--tap);
+      min-height: 36px;
+      margin: -6px 0 -6px -8px;
+      padding: 0 8px;
+      border: 0;
+      background: none;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
     }
     thead th {
       position: sticky;
@@ -923,7 +950,10 @@ export interface HoleCardCellView {
       color: var(--muted);
     }
     .strokes {
-      font: 700 18px var(--font-heading);
+      font: 700 20px var(--font-heading);
+    }
+    .strokes.under {
+      color: var(--red);
     }
     .dots {
       margin-left: 2px;
@@ -959,9 +989,18 @@ export interface HoleCardCellView {
 })
 export class UiHoleCard {
   readonly players = input.required<string[]>();
-  readonly rows =
-    input.required<{ label: string; par: string; total: boolean; cells: HoleCardCellView[] }[]>();
+  readonly rows = input.required<
+    {
+      hole?: number | null;
+      label: string;
+      par: string;
+      total: boolean;
+      cells: HoleCardCellView[];
+    }[]
+  >();
   readonly highlight = input<number | null>(null);
+  readonly tappable = input(false, { transform: booleanAttribute });
+  readonly holeTapped = output<number>();
 
   protected dotText(n: number): string {
     return '●'.repeat(Math.min(n, 3));

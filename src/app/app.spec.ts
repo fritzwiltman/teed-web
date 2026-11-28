@@ -999,6 +999,35 @@ describe('App', () => {
       expect(game(el, 'Strokes')!.textContent).toMatch(/Fritz\s*8 · E/);
     });
 
+    it('has everyone’s card, hole by hole, under the summary; tapping a hole goes to it', async () => {
+      const { el, settle } = await boot('/score', ME, {
+        live: [playing({ me: [3, 5, 4], dad: [6, 6, 5], bro: [4, 4, 4] })],
+      });
+      const card = el.querySelector('[aria-label=Card]')!;
+      expect(card.querySelector('ui-section-head h2')?.textContent).toBe('Card');
+      expect([...card.querySelectorAll('thead th')].map((t) => t.textContent?.trim())).toEqual([
+        'Hole',
+        'Par',
+        'Fritz',
+        'Dad',
+        'Brother',
+      ]);
+      // My column is tinted; a birdie is red.
+      expect(card.querySelector('thead th.on')?.textContent?.trim()).toBe('Fritz');
+      const first = card.querySelector('tbody tr')!;
+      expect(first.querySelector('td.on .strokes')?.classList).toContain('under');
+      expect(card.textContent).toContain('Out');
+      expect(card.textContent).toContain('Total');
+      card.querySelector<HTMLButtonElement>('button[aria-label="Hole 2"]')!.click();
+      await settle();
+      expect(el.querySelector('h1')?.textContent?.trim()).toBe('Hole 2');
+    });
+
+    it('before the first score there is no card yet', async () => {
+      const { el } = await boot('/score', ME, { live: [playing()] });
+      expect(el.querySelector('[aria-label=Card]')).toBeNull();
+    });
+
     it('the hole picker jumps to any hole', async () => {
       const { el, click } = await boot('/score', ME, {
         live: [playing({ me: [4], dad: [5], bro: [4] })],

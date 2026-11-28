@@ -7,10 +7,14 @@ export interface HoleCardCell {
   pickedUp: boolean;
   /** What a points game made of the hole: "5 pts". */
   note: string;
+  /** Under par on this player's own tees: drawn in red. */
+  under: boolean;
 }
 
 /** A line of the card: a hole, or the Out / In / Total that adds up the holes above it. */
 export interface HoleCardRow {
+  /** The hole's number; null for Out, In and Total. */
+  hole: number | null;
   label: string;
   par: string;
   cells: HoleCardCell[];
@@ -35,6 +39,7 @@ export function holeCard(round: RoundResult): HoleCard {
   const total = (label: string, holes: typeof round.holes, side: 'out' | 'in' | 'total') => {
     const par = holes.reduce((n, h) => n + h.par, 0);
     rows.push({
+      hole: null,
       label,
       par: String(par),
       total: true,
@@ -44,6 +49,7 @@ export function holeCard(round: RoundResult): HoleCard {
           strokes: played.length ? String(played.reduce((n, h) => n + h.strokes[p.id]!, 0)) : '–',
           dots: 0,
           pickedUp: false,
+          under: false,
           note: points.map((g) => pts(g[side][p.id] ?? 0)).join(' · '),
         };
       }),
@@ -54,6 +60,7 @@ export function holeCard(round: RoundResult): HoleCard {
   const back = round.holes.filter((h) => h.hole > 9);
   for (const h of round.holes) {
     rows.push({
+      hole: h.hole,
       label: String(h.hole),
       par: String(h.par),
       total: false,
@@ -61,6 +68,7 @@ export function holeCard(round: RoundResult): HoleCard {
         strokes: h.strokes[p.id] === undefined ? '' : String(h.strokes[p.id]),
         dots: Math.max(0, h.received[p.id] ?? 0),
         pickedUp: !!h.pickedUp[p.id],
+        under: h.strokes[p.id] !== undefined && h.strokes[p.id]! < (h.parFor[p.id] ?? h.par),
         note: h.games
           .filter((g) => points.some((game) => game.key === g.key))
           .map((g) => pts(g.values[p.id]))

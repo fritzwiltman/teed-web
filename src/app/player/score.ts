@@ -12,6 +12,7 @@ import {
   UiCard,
   UiChoicePills,
   UiGameCard,
+  UiHoleCard,
   UiListRow,
   UiSection,
   UiSectionHead,
@@ -33,6 +34,7 @@ import {
   pressable,
   toParText,
 } from '../scoring';
+import { holeCard } from '../core/hole-card';
 import { TripHeader } from './trip-header';
 
 /**
@@ -65,6 +67,7 @@ export function roundToScore(rounds: RoundView[], today = localDate()): RoundVie
     UiCard,
     UiChoicePills,
     UiGameCard,
+    UiHoleCard,
     UiListRow,
     UiSection,
     UiSectionHead,
@@ -192,6 +195,19 @@ export function roundToScore(rounds: RoundView[], today = localDate()): RoundVie
           <ui-game-card [title]="game.title" [note]="game.note" [rows]="game.rows" />
         }
         <ui-game-card [title]="summaryTitle()" [note]="'Thru ' + thru()" [rows]="summary()" />
+
+        <!-- Everyone's card, hole by hole. Tapping a hole goes back up to it. -->
+        @if (card(); as c) {
+          <ui-section title="Card" aria-label="Card">
+            <ui-hole-card
+              tappable
+              [players]="cardNames()"
+              [rows]="c.rows"
+              [highlight]="myColumn()"
+              (holeTapped)="goTo($event)"
+            />
+          </ui-section>
+        }
 
         <ui-sheet [(open)]="picking" label="Holes">
           <ui-choice-pills
@@ -396,6 +412,24 @@ export class Score {
       rows: m.rows as GameRow[],
     }));
   });
+
+  /** The whole group's card, hole by hole. */
+  protected readonly card = computed(() => {
+    const v = this.view();
+    return v && v.result.state !== 'scheduled' ? holeCard(v.result) : null;
+  });
+  protected readonly cardNames = computed(() => this.card()?.players.map((p) => p.name) ?? []);
+  /** My column is tinted. */
+  protected readonly myColumn = computed(() => {
+    const i = this.card()?.players.findIndex((p) => p.id === this.session()?.player.id) ?? -1;
+    return i < 0 ? null : i;
+  });
+
+  /** From the card: that hole, at the top of the page. */
+  protected goTo(hole: number): void {
+    this.go(hole);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 
   /** The points games on this round (the 9-point game), as opposed to match games. */
   private readonly pointsGames = computed(() =>
