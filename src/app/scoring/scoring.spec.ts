@@ -266,8 +266,9 @@ describe('the 9-point split', () => {
 //
 //  Total points: Me 60, Dad 52, Brother 50 = 162.
 //  Gross: Me 82, Dad 96, Brother 87. Net: Me 82, Dad 86, Brother 87.
-//  At 50¢ against 54: Me +6 = +$3.00, Dad −2 = −$1.00, Brother −4 = −$2.00.
-//  Payments: Brother pays Me $2.00, Dad pays Me $1.00.
+//  Head to head at 50¢: Me beats Dad by 8 and Brother by 10, Dad beats Brother by 2.
+//  Me +18 = +$9.00, Dad −8 + 2 = −6 = −$3.00, Brother −10 − 2 = −12 = −$6.00.
+//  Payments: Brother pays Me $6.00, Dad pays Me $3.00.
 
 const FLAT: Tee = {
   rating: 72,
@@ -375,34 +376,35 @@ describe('a full 18 of the 9-point game, worked by hand', () => {
     expect(nextHole(round)).toBeNull();
   });
 
-  it('settles at 50¢ a point: Me +$3.00, Dad −$1.00, Brother −$2.00', () => {
+  it('settles head to head at 50¢ a point: Me +$9.00, Dad −$3.00, Brother −$6.00', () => {
     expect(game.settle).toEqual({
       pointValueCents: 50,
-      nets: { me: 300, dad: -100, bro: -200 },
+      nets: { me: 900, dad: -300, bro: -600 },
       payments: [
-        { from: 'bro', to: 'me', cents: 200 },
-        { from: 'dad', to: 'me', cents: 100 },
+        { from: 'bro', to: 'me', cents: 600 },
+        { from: 'dad', to: 'me', cents: 300 },
       ],
     });
+    expect(total(game.settle!.nets)).toBe(0);
   });
 
   it('words it for whoever is looking', () => {
     const nets = roundNets(round)!;
     expect(settleUp(nets, NAME_OF, 'me')).toEqual({
       nets: [
-        { name: 'Fritz', text: '+$3.00', me: true },
-        { name: 'Dad', text: '−$1.00', me: false },
-        { name: 'Brother', text: '−$2.00', me: false },
+        { name: 'Fritz', text: '+$9.00', me: true },
+        { name: 'Dad', text: '−$3.00', me: false },
+        { name: 'Brother', text: '−$6.00', me: false },
       ],
-      payments: ['Brother pays you $2.00', 'Dad pays you $1.00'],
+      payments: ['Brother pays you $6.00', 'Dad pays you $3.00'],
     });
     expect(settleUp(nets, NAME_OF, 'bro').payments).toEqual([
-      'You pay Fritz $2.00',
-      'Dad pays Fritz $1.00',
+      'You pay Fritz $6.00',
+      'Dad pays Fritz $3.00',
     ]);
     expect(settleUp(nets, NAME_OF).payments).toEqual([
-      'Brother pays Fritz $2.00',
-      'Dad pays Fritz $1.00',
+      'Brother pays Fritz $6.00',
+      'Dad pays Fritz $3.00',
     ]);
   });
 
@@ -418,9 +420,9 @@ describe('a full 18 of the 9-point game, worked by hand', () => {
 
   it('other point values: 25¢ and $1', () => {
     const quarter = scoreRound(ninePointRound({}, 25)).games[0].settle!;
-    expect(quarter.nets).toEqual({ me: 150, dad: -50, bro: -100 });
+    expect(quarter.nets).toEqual({ me: 450, dad: -150, bro: -300 });
     const dollar = scoreRound(ninePointRound({}, 100)).games[0].settle!;
-    expect(dollar.nets).toEqual({ me: 600, dad: -200, bro: -400 });
+    expect(dollar.nets).toEqual({ me: 1800, dad: -600, bro: -1200 });
     expect(total(quarter.nets)).toBe(0);
     expect(total(dollar.nets)).toBe(0);
   });
@@ -521,8 +523,8 @@ describe('a round in progress', () => {
     expect(game.holesCounted).toBe(17);
     expect(game.total).toEqual({ me: 57, dad: 49, bro: 47 });
     expect(total(game.total)).toBe(153); // 17 × 9
-    // Against 3 × 17 = 51: +6, −2, −4.
-    expect(game.settle!.nets).toEqual({ me: 300, dad: -100, bro: -200 });
+    // The same gaps as the full round: Me by 8 and 10, Dad by 2.
+    expect(game.settle!.nets).toEqual({ me: 900, dad: -300, bro: -600 });
     expectTotalsAddUp(round);
   });
 
@@ -534,7 +536,8 @@ describe('a round in progress', () => {
     expect(nextHole(round)).toBe(3);
     expect(game.holesCounted).toBe(5);
     expect(game.total).toEqual({ me: 25, dad: 11, bro: 9 }); // holes 1, 2, 4 (5-3-1) and 5, 6 (5-1-3)
-    expect(game.settle!.nets).toEqual({ me: 500, dad: -200, bro: -300 }); // against 15
+    // Me by 14 and 16 = +30, Dad −14 + 2 = −12, Brother −16 − 2 = −18, at 50¢.
+    expect(game.settle!.nets).toEqual({ me: 1500, dad: -600, bro: -900 });
     expect(round.players.map((p) => p.thru)).toEqual([6, 5, 6]);
     expectTotalsAddUp(round);
   });
@@ -566,7 +569,8 @@ describe('a nine-hole round', () => {
   //   5        4 / 7 / 5        4 / 6 / 5        5 / 1 / 3
   //   6–7      4 / 7 / 5        4 / 7 / 5        5 / 1 / 3   (×2: the game ranks the actual 7)
   //   8–9      4 / 5 / 4        4 / 5 / 4        4 / 1 / 4   (×2: no stroke for Dad now)
-  //  Total: Me 43, Dad 17, Brother 21 = 81. Against 27: +16, −10, −6.
+  //  Total: Me 43, Dad 17, Brother 21 = 81. Head to head: Me by 26 and 22 = +48,
+  //  Dad −26 − 4 = −30, Brother −22 + 4 = −18.
   const round = scoreRound(
     ninePointRound({ holes: 'front', scores: scoresFor([1, 2, 3, 4, 5, 6, 7, 8, 9]) }),
   );
@@ -591,11 +595,12 @@ describe('a nine-hole round', () => {
     expectTotalsAddUp(round);
   });
 
-  it('settles against 27', () => {
-    expect(game.settle!.nets).toEqual({ me: 800, dad: -500, bro: -300 });
+  it('settles head to head over the nine', () => {
+    expect(game.settle!.nets).toEqual({ me: 2400, dad: -1500, bro: -900 });
+    expect(total(game.settle!.nets)).toBe(0);
     expect(game.settle!.payments).toEqual([
-      { from: 'dad', to: 'me', cents: 500 },
-      { from: 'bro', to: 'me', cents: 300 },
+      { from: 'dad', to: 'me', cents: 1500 },
+      { from: 'bro', to: 'me', cents: 900 },
     ]);
   });
 
@@ -611,10 +616,22 @@ describe('a nine-hole round', () => {
 });
 
 describe('settling up', () => {
-  it('is against 3 points a hole, and always sums to zero', () => {
-    expect(ninePointNets({ a: 60, b: 52, c: 50 }, 18, 50)).toEqual({ a: 300, b: -100, c: -200 });
+  it('the 9-point game is head to head: each pair settles the difference in their points', () => {
+    // 18 holes at $1: Von beats Fritz by 3 and Dad by 3; Fritz and Dad are level.
+    const nets = ninePointNets({ fritz: 53, von: 56, dad: 53 }, 18, 100);
+    expect(nets).toEqual({ fritz: -300, von: 600, dad: -300 });
+    expect(settleUp(nets, { fritz: 'Fritz', von: 'Von', dad: 'Dad' })).toEqual({
+      nets: [
+        { name: 'Von', text: '+$6.00', me: false },
+        { name: 'Fritz', text: '−$3.00', me: false },
+        { name: 'Dad', text: '−$3.00', me: false },
+      ],
+      payments: ['Fritz pays Von $3.00', 'Dad pays Von $3.00'],
+    });
+    expect(ninePointNets({ a: 60, b: 52, c: 50 }, 18, 50)).toEqual({ a: 900, b: -300, c: -600 });
     expect(ninePointNets({ a: 54, b: 54, c: 54 }, 18, 100)).toEqual({ a: 0, b: 0, c: 0 });
-    expect(ninePointNets({ a: 5, b: 2, c: 2 }, 1, 25)).toEqual({ a: 50, b: -25, c: -25 });
+    // One hole, 5-2-2 at 25¢: the 5 beats each 2 by 3.
+    expect(ninePointNets({ a: 5, b: 2, c: 2 }, 1, 25)).toEqual({ a: 150, b: -75, c: -75 });
     for (const cents of [25, 50, 100])
       expect(total(ninePointNets({ a: 71, b: 49, c: 42 }, 18, cents))).toBe(0);
   });
@@ -710,14 +727,15 @@ describe('the trip', () => {
   });
 
   it('settles the trip: every round’s nets, then the fewest payments', () => {
-    // Round 1 at 50¢: +300 / −100 / −200. Round 2 at $1 over nine holes, against 27:
-    // +14 / −6 / −8 points = +1400 / −600 / −800. Round 3 has not started.
+    // Round 1 at 50¢: +900 / −300 / −600. Round 2 at $1 over nine holes, 41 / 21 / 19 points:
+    // Me by 20 and 22 = +42, Dad −20 + 2 = −18, Brother −22 − 2 = −24, so +4200 / −1800 / −2400.
+    // Round 3 has not started.
     const nets = tripNets([first, second, third])!;
-    expect(nets).toEqual({ me: 1700, dad: -700, bro: -1000 });
+    expect(nets).toEqual({ me: 5100, dad: -2100, bro: -3000 });
     expect(total(nets)).toBe(0);
     expect(settleUp(nets, NAME_OF, 'me').payments).toEqual([
-      'Brother pays you $10.00',
-      'Dad pays you $7.00',
+      'Brother pays you $30.00',
+      'Dad pays you $21.00',
     ]);
     for (const round of [first, second, third]) expectTotalsAddUp(round);
   });

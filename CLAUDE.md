@@ -56,7 +56,8 @@ docs/                     notes; wireframes live at the link above
   it until every player in the group has one ("Add Dad's handicap index"). Only Southern Pines 2026 has stored
   per-round handicaps.
 - **Money is integer cents,** and every settle-up sums to zero. The 9-point game checks itself: 9 a hole, 81 a
-  nine, 162 a round.
+  nine, 162 a round, and settles head to head (each pair settles the difference in their points), never against
+  par.
 - **Rounds finish after a night's sleep.** A complete round becomes Final from 3 AM local on the day after the
   latest of its date, its last score change and its last reopening, never when a score is saved. Until then its
   group can correct it; after, an organizer can reopen it from the Board.

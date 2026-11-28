@@ -1223,13 +1223,13 @@ describe('App', () => {
       const { el } = await boot('/board', ME, { live: [playing(nine)] });
       const card = el.querySelector('[aria-label="Settle up"]')!;
       expect(card.querySelector('.note')?.textContent).toContain('If it ended now · 50¢ a point');
-      // Against 27: Fritz +9, Dad +9, Brother −18, at 50¢.
+      // Head to head, 36 / 36 / 9 points at 50¢: Fritz and Dad each beat Brother by 27.
       expect([...card.querySelectorAll('ui-list-row')].map((r) => rowText(r))).toEqual([
-        'Fritz +$4.50',
-        'Dad +$4.50',
-        'Brother −$9.00',
-        'Brother pays you $4.50',
-        'Brother pays Dad $4.50',
+        'Fritz +$13.50',
+        'Dad +$13.50',
+        'Brother −$27.00',
+        'Brother pays you $13.50',
+        'Brother pays Dad $13.50',
       ]);
     });
 
@@ -1271,13 +1271,14 @@ describe('App', () => {
         ['3', 'Brother', '2', '144', '144', '+36', '27'],
       ]);
       const card = el.querySelector('[aria-label="Settle up"]')!;
-      // Round 1 against 54: +18, +18, −36 = +$9, +$9, −$18. Round 2 so far: +$4.50, +$4.50, −$9.
+      // Round 1, 72 / 72 / 18 points: each beats Brother by 54 = +$27, +$27, −$54.
+      // Round 2 so far: +$13.50, +$13.50, −$27.
       expect([...card.querySelectorAll('ui-list-row')].map((r) => rowText(r))).toEqual([
-        'Fritz +$13.50',
-        'Dad +$13.50',
-        'Brother −$27.00',
-        'Brother pays you $13.50',
-        'Brother pays Dad $13.50',
+        'Fritz +$40.50',
+        'Dad +$40.50',
+        'Brother −$81.00',
+        'Brother pays you $40.50',
+        'Brother pays Dad $40.50',
       ]);
     });
 

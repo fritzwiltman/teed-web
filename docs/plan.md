@@ -333,7 +333,9 @@ Target: M1–M6 by Jan 1, 2027; test round Jan 2–3; invites out by Jan 6; trip
 - **9-point game:** a hole counts once all three have a score. It is ranked by actual net strokes (no cap), and
   a player who picked up ranks below everyone who finished the hole; two pickups tie. The engine throws unless every counted hole is 9
   points, a finished nine 81 and a finished round 162.
-- **Money:** against par, 3 points a hole: (points − 3 × holes counted) × the point value, in cents. A round's
+- **Money:** head to head, never against par: each pair of players settles the difference in their points ×
+  the point value, in cents, and a player's net is the sum of their two results (53 / 56 / 53 at $1: +$6.00 for
+  the 56, −$3.00 each for the others). There is no setting for it. A round's
   nets sum to zero. Settle-up reduces nets to the fewest payments (whoever owes most pays whoever is owed most);
   the trip settle-up adds every round's nets and reduces once.
 - **Lifecycle:** Complete = every player has every hole in play. An organizer finalizes a Complete round; a

@@ -20,7 +20,7 @@ export type {
 } from './nassau';
 export { NinePointError, ninePoint, splitNine } from './nine-point';
 export type { NinePointResult } from './nine-point';
-export { POINTS_PAR, SettleError, addNets, fewestPayments, ninePointNets } from './settle';
+export { SettleError, addNets, fewestPayments, ninePointNets } from './settle';
 export { nextHole, scoreRound } from './round';
 export type { GameHole, GameResult, HoleResult, PlayerResult, RoundResult } from './round';
 export {

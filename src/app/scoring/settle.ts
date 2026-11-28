@@ -3,21 +3,26 @@ import { Payment } from './types';
 /** Thrown when money doesn't balance. It always should: this guards the engine itself. */
 export class SettleError extends Error {}
 
-/** Par in the 9-point game: 3 points a hole. */
-export const POINTS_PAR = 3;
-
 /**
- * What each player is up or down, in cents, against par (3 points a hole) over the holes all
- * three have finished. Always sums to zero.
+ * What each player is up or down in the 9-point game, in cents, over the holes all three have
+ * finished. It settles head to head: each pair of players settles the difference in their
+ * points at the point value, and a player's net is the sum of their two results. Always sums to
+ * zero. (53, 56 and 53 points at $1: +$6.00 for the 56, −$3.00 each for the others.)
  */
 export function ninePointNets(
   points: Record<string, number>,
   completedHoles: number,
   pointValueCents: number,
 ): Record<string, number> {
+  const ids = Object.keys(points);
+  if (ids.reduce((n, id) => n + points[id], 0) !== 9 * completedHoles)
+    throw new SettleError('The points are not 9 a hole');
   const nets: Record<string, number> = {};
-  for (const [id, total] of Object.entries(points))
-    nets[id] = (total - POINTS_PAR * completedHoles) * pointValueCents + 0;
+  for (const id of ids) {
+    nets[id] = 0;
+    for (const other of ids)
+      if (other !== id) nets[id] += (points[id] - points[other]) * pointValueCents;
+  }
   assertZeroSum(nets);
   return nets;
 }
