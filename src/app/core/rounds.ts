@@ -28,7 +28,14 @@ export interface RoundRow {
     stroke_index: number[];
     hole_yards: number[] | null;
   } | null;
-  round_formats: { format_key: string; settings: Record<string, unknown>; sort_order: number }[];
+  round_formats: {
+    id?: string;
+    format_key: string;
+    settings: Record<string, unknown>;
+    sort_order: number;
+    /** Presses made by hand in a match game. */
+    presses?: { bet: string; after_hole: number }[];
+  }[];
   groups: {
     id: string;
     group_number: number;
@@ -72,10 +79,16 @@ interface Loaded {
 }
 
 const KEY = 'teed.rounds';
+/**
+ * For this long after the server confirms a score entered here, nothing the server says about
+ * that cell replaces it: an echo of an earlier tap, or a reload that started before the save,
+ * can arrive late and would flash the old number.
+ */
+export const HOLD_MS = 5_000;
 const ROUND_COLUMNS =
   'id, round_number, play_date, tee_time, status, holes, courses(id, name, short_name, photo_path), ' +
   'tees(id, name, yards, rating, slope, par, stroke_index, hole_yards), ' +
-  'round_formats(format_key, settings, sort_order), ' +
+  'round_formats(id, format_key, settings, sort_order, presses(bet, after_hole)), ' +
   'groups(id, group_number, group_players(position, course_handicap, playing_handicap, ' +
   'tee:tees(id, name, yards, rating, slope, par, stroke_index), ' +
   'player:trip_members(id, name, initials, handicap_index), scores(hole, strokes, picked_up)))';
@@ -145,7 +158,11 @@ export function roundInput(row: RoundRow, rules: TripRules, pending: PendingScor
     formats: row.round_formats
       .slice()
       .sort((a, b) => a.sort_order - b.sort_order)
-      .map((f) => ({ key: f.format_key, settings: f.settings ?? {} })),
+      .map((f) => ({
+        key: f.format_key,
+        settings: f.settings ?? {},
+        presses: (f.presses ?? []).map((p) => ({ bet: p.bet, afterHole: p.after_hole })),
+      })),
   };
 }
 
@@ -172,7 +189,23 @@ export class RoundsService {
   private readonly queue = inject(ScoreQueue);
 
   private readonly loaded = signal<Loaded | null>(this.restore());
+  /** Scores this phone has just had confirmed, by cell, and until when each outranks the server. */
+  private readonly held = new Map<
+    string,
+    {
+      roundId: string;
+      playerId: string;
+      hole: number;
+      strokes: number;
+      pickedUp: boolean;
+      until: number;
+    }
+  >();
+  /** The server said something else about a held cell: look again once the hold is over. */
+  private missed = false;
+  private holdTimer: ReturnType<typeof setTimeout> | null = null;
   private channel: RealtimeChannel | null = null;
+  private pressChannel: RealtimeChannel | null = null;
   private watching: string | null = null;
 
   /** The trip whose rounds are in hand. */
@@ -192,9 +225,21 @@ export class RoundsService {
   });
 
   constructor() {
+    // Confirmed: into the rounds in hand before the queue lets go of it, so the cell never
+    // falls back to an older number, and held there for a few seconds against late news.
     this.queue.onSaved = (scores) => {
-      for (const s of scores)
+      for (const s of scores) {
         this.applyScore(s.round_id, s.player_id, s.hole, s.strokes, !!s.picked_up);
+        this.held.set(`${s.round_id}:${s.player_id}:${s.hole}`, {
+          roundId: s.round_id,
+          playerId: s.player_id,
+          hole: s.hole,
+          strokes: s.strokes,
+          pickedUp: !!s.picked_up,
+          until: Date.now() + HOLD_MS,
+        });
+      }
+      this.watchHolds();
     };
     if (typeof document !== 'undefined') {
       // Back from the lock screen: Realtime may have missed a few.
@@ -202,7 +247,10 @@ export class RoundsService {
         if (document.visibilityState === 'visible' && this.watching) void this.load(this.watching);
       };
       document.addEventListener('visibilitychange', seen);
-      inject(DestroyRef).onDestroy(() => document.removeEventListener('visibilitychange', seen));
+      inject(DestroyRef).onDestroy(() => {
+        document.removeEventListener('visibilitychange', seen);
+        if (this.holdTimer) clearTimeout(this.holdTimer);
+      });
     }
   }
 
@@ -233,7 +281,7 @@ export class RoundsService {
       this.set({
         tripId,
         rules: trip.data as TripRules,
-        rounds: (rounds.data ?? []) as unknown as RoundRow[],
+        rounds: this.withHeld((rounds.data ?? []) as unknown as RoundRow[]),
       });
       return true;
     } catch {
@@ -259,6 +307,16 @@ export class RoundsService {
               picked_up?: boolean;
             };
             if (!row.round_id || !row.player_id || !row.hole) return;
+            const mine = this.holding(row.round_id, row.player_id, row.hole);
+            if (mine) {
+              // Our own confirmed score is newer than whatever this is an echo of.
+              const same =
+                change.eventType !== 'DELETE' &&
+                row.strokes === mine.strokes &&
+                !!row.picked_up === mine.pickedUp;
+              if (!same) this.missed = true;
+              return;
+            }
             this.applyScore(
               row.round_id,
               row.player_id,
@@ -276,6 +334,14 @@ export class RoundsService {
             // (Re)connected: catch up on anything missed while away.
             if (status === 'SUBSCRIBED') void this.load(tripId);
           });
+        // A press made on another phone, on a channel of its own: if presses aren't published
+        // yet (the migration not run), that must not cost the scores their channel.
+        this.pressChannel = this.db
+          .channel(`trip-${tripId}-presses`)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'presses' }, () => {
+            void this.load(tripId);
+          })
+          .subscribe();
       } catch {
         // No Realtime: the screens still load and reload.
       }
@@ -285,7 +351,9 @@ export class RoundsService {
 
   unwatch(): void {
     if (this.channel) void this.db.removeChannel(this.channel);
+    if (this.pressChannel) void this.db.removeChannel(this.pressChannel);
     this.channel = null;
+    this.pressChannel = null;
     this.watching = null;
   }
 
@@ -310,6 +378,58 @@ export class RoundsService {
         .select('id');
       if (error || !data?.length) return false;
       this.patchRound(roundId, (row) => ({ ...row, status: 'final' }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** An organizer sets a final round back to live, so its scores can be corrected. */
+  async reopen(roundId: string): Promise<boolean> {
+    try {
+      const { error } = await this.db.rpc('reopen_round', { p_round_id: roundId });
+      if (error) return false;
+      this.patchRound(roundId, (row) => ({ ...row, status: 'live' }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Presses a bet in a match game, starting on the hole after `afterHole`. Needs signal: false
+   * when the server can't be reached or refuses. Pressing the same bet twice is one press.
+   */
+  async press(roundId: string, game: string, bet: string, afterHole: number): Promise<boolean> {
+    const row = this.loaded()?.rounds.find((r) => r.id === roundId);
+    const format = row?.round_formats.find((f) => f.format_key === game);
+    const group = row?.groups[0];
+    if (!format?.id || !group) return false;
+    try {
+      const { error } = await this.db.from('presses').insert({
+        round_id: roundId,
+        round_format_id: format.id,
+        group_id: group.id,
+        bet,
+        after_hole: afterHole,
+      });
+      if (error && error.code !== '23505') return false;
+      this.patchRound(roundId, (r) => ({
+        ...r,
+        round_formats: r.round_formats.map((f) =>
+          f.format_key !== game
+            ? f
+            : {
+                ...f,
+                presses: [
+                  ...(f.presses ?? []).filter(
+                    (p) => !(p.bet === bet && p.after_hole === afterHole),
+                  ),
+                  { bet, after_hole: afterHole },
+                ],
+              },
+        ),
+      }));
       return true;
     } catch {
       return false;
@@ -347,6 +467,60 @@ export class RoundsService {
       ...loaded,
       rounds: loaded.rounds.map((r) => (r.id === roundId ? change(r) : r)),
     });
+  }
+
+  /** The hold on a cell, if this phone's confirmed score still outranks the server there. */
+  private holding(roundId: string, playerId: string, hole: number) {
+    const held = this.held.get(`${roundId}:${playerId}:${hole}`);
+    return held && Date.now() < held.until ? held : null;
+  }
+
+  /** Rows just read from the server, with any held cells kept as this phone has them. */
+  private withHeld(rows: RoundRow[]): RoundRow[] {
+    const now = Date.now();
+    const live = [...this.held.values()].filter((h) => now < h.until);
+    if (!live.length) return rows;
+    return rows.map((row) => {
+      const mine = live.filter((h) => h.roundId === row.id);
+      if (!mine.length) return row;
+      return {
+        ...row,
+        groups: row.groups.map((group) => ({
+          ...group,
+          group_players: group.group_players.map((gp) => {
+            const cells = mine.filter((h) => h.playerId === gp.player?.id);
+            if (!cells.length) return gp;
+            const scores = [...(gp.scores ?? [])];
+            for (const cell of cells) {
+              const at = scores.findIndex((s) => s.hole === cell.hole);
+              const theirs = scores[at];
+              if (theirs?.strokes !== cell.strokes || !!theirs?.picked_up !== cell.pickedUp)
+                this.missed = true;
+              const ours = { hole: cell.hole, strokes: cell.strokes, picked_up: cell.pickedUp };
+              if (at < 0) scores.push(ours);
+              else scores[at] = ours;
+            }
+            return { ...gp, scores };
+          }),
+        })),
+      };
+    });
+  }
+
+  /** When the last hold ends: forget them, and read the rounds again if the server disagreed. */
+  private watchHolds(): void {
+    if (this.holdTimer) clearTimeout(this.holdTimer);
+    this.holdTimer = null;
+    const now = Date.now();
+    for (const [key, held] of this.held) if (now >= held.until) this.held.delete(key);
+    if (!this.held.size) {
+      const tripId = this.tripId();
+      if (this.missed && tripId) void this.load(tripId);
+      this.missed = false;
+      return;
+    }
+    const last = Math.max(...[...this.held.values()].map((h) => h.until));
+    this.holdTimer = setTimeout(() => this.watchHolds(), last - now + 1);
   }
 
   private set(loaded: Loaded): void {
