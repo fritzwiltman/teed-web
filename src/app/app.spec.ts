@@ -1601,6 +1601,17 @@ describe('App', () => {
     });
   });
 
+  describe('Arlo', () => {
+    it('keeps his animations to himself: the mini board’s heading on Home never tilts', async () => {
+      const { el } = await boot('/home', SAVED, { rounds: [] });
+      const css = [...el.querySelectorAll('.dog style')].map((st) => st.textContent ?? '').join('');
+      expect(css).toContain('.head');
+      // Every rule in his inlined SVG is scoped to it, so a .head elsewhere (ui-board's) is left alone.
+      for (const rule of css.match(/[^{}]+\{[^{}]*animation:[^{}]*\}/g) ?? [])
+        expect(rule.trim().startsWith('svg.arlo-dog'), rule).toBe(true);
+    });
+  });
+
   describe('Home during a round', () => {
     const homeRound = (groups: unknown[]) => ({
       round_number: 1,
