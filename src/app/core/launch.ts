@@ -65,6 +65,10 @@ export class LaunchService {
   opened(): void {
     if (this.launched) return;
     this.launched = true;
+    // Only a launch onto the normal landing waits for the rounds: opened on a link to another
+    // page, a late answer must not move the person off wherever they have gone since.
+    const path = this.router.url.split(/[?#]/)[0];
+    if (path !== '/' && path !== '/home') return;
     if (!this.land(true)) this.pendingUntil = Date.now() + SETTLE_MS;
   }
 

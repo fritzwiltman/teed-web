@@ -3,18 +3,17 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import {
   PickerOption,
-  SwitcherTrip,
   TeeOption,
   UiAttention,
+  UiCard,
   UiConfirmSheet,
-  UiEditPill,
   UiHeaderBand,
   UiIndexSheet,
   UiListRow,
   UiLogo,
   UiPickerSheet,
+  UiSection,
   UiTeesChip,
-  UiTripSwitcher,
   readIndex,
   teeDetail,
 } from './index';
@@ -90,32 +89,6 @@ describe('ui-confirm-sheet', () => {
     cancel.click();
     await settle();
     expect(host.open()).toBe(false);
-  });
-});
-
-describe('ui-edit-pill', () => {
-  @Component({
-    imports: [UiEditPill],
-    template: `<button
-      ui-edit-pill
-      [editing]="editing()"
-      (click)="editing.set(!editing())"
-    ></button>`,
-  })
-  class Host {
-    editing = signal(false);
-  }
-
-  it('reads Edit, then a filled Done in the same spot', async () => {
-    const { el, settle } = await render(Host);
-    const pill = el.querySelector<HTMLButtonElement>('button')!;
-    expect(pill.textContent?.trim()).toBe('Edit');
-    expect(pill.classList).not.toContain('on');
-    pill.click();
-    await settle();
-    expect(pill.textContent?.trim()).toBe('Done');
-    expect(pill.classList).toContain('on');
-    expect(pill.getAttribute('aria-pressed')).toBe('true');
   });
 });
 
@@ -312,85 +285,69 @@ describe('ui-index-sheet', () => {
   });
 });
 
-describe('ui-trip-switcher', () => {
-  const TRIPS: SwitcherTrip[] = [
-    { id: 'sp', name: 'Southern Pines 2026', detail: 'Oct 8–12 · now' },
-    { id: 'vero', name: 'Vero Beach 2027', detail: 'Jan 14–17' },
-  ];
-  @Component({
-    imports: [UiTripSwitcher],
-    template: `
-      <ui-trip-switcher
-        [(open)]="open"
-        name="Fritz"
-        initial="F"
-        [trips]="trips"
-        current="sp"
-        (chosen)="chosen.set($event)"
-      />
-    `,
-  })
-  class Host {
-    open = signal(true);
-    trips = TRIPS;
-    chosen = signal<string | null | undefined>(undefined);
-  }
-
-  it('has you at the top, then the trips with the open one checked', async () => {
-    const { el, host, settle } = await render(Host);
-    const rows = [...el.querySelectorAll<HTMLButtonElement>('.row')];
-    expect(rows[0].querySelector('.initial')?.textContent?.trim()).toBe('F');
-    expect(rows[0].textContent).toContain('Your trips, career, head to head');
-    expect(rows.slice(1).map((r) => r.querySelector('.title')?.textContent?.trim())).toEqual([
-      'Southern Pines 2026',
-      'Vero Beach 2027',
-    ]);
-    expect(rows[1].getAttribute('aria-current')).toBe('true');
-    expect(rows[1].querySelector('.check')).toBeTruthy();
-    rows[0].click();
-    await settle();
-    expect(host.chosen()).toBeNull();
-    expect(host.open()).toBe(false);
-    host.open.set(true);
-    await settle();
-    el.querySelectorAll<HTMLButtonElement>('.row')[2].click();
-    expect(host.chosen()).toBe('vero');
-  });
-});
-
 describe('ui-header-band: the trip line and a tappable title', () => {
   @Component({
     imports: [UiHeaderBand],
     template: `
       <ui-header-band
-        [switcher]="switcher()"
         label="Round 4 · Mon, Oct 12"
         title="Hole 7"
         titleTap
-        (switched)="switched.set(switched() + 1)"
         (titleTapped)="tapped.set(tapped() + 1)"
       />
     `,
   })
   class Host {
-    switcher = signal(true);
-    switched = signal(0);
     tapped = signal(0);
   }
 
-  it('makes the label line the switcher, with its down arrow; a spectator gets plain text', async () => {
-    const { el, host, fixture } = await render(Host);
-    const line = el.querySelector<HTMLButtonElement>('.switch')!;
-    expect(line.textContent?.trim()).toBe('Round 4 · Mon, Oct 12');
-    expect(line.querySelector('ui-icon')).toBeTruthy();
-    line.click();
-    expect(host.switched()).toBe(1);
+  it('shows the trip line as a plain label (no switcher), and the title opens the hole picker', async () => {
+    const { el, host } = await render(Host);
+    expect(el.querySelector('p.label')?.textContent).toBe('Round 4 · Mon, Oct 12');
+    expect(el.querySelector('.bar button')).toBeNull();
     el.querySelector<HTMLButtonElement>('h1 button')!.click();
     expect(host.tapped()).toBe(1);
-    host.switcher.set(false);
+  });
+});
+
+describe('ui-section: the heading above its card', () => {
+  @Component({
+    imports: [UiSection, UiCard],
+    template: `
+      <ui-section
+        title="House rules"
+        note="90%"
+        [editable]="editable()"
+        (opened)="opened.set(opened() + 1)"
+      >
+        <ui-card><p>Allowance</p></ui-card>
+      </ui-section>
+    `,
+  })
+  class Host {
+    editable = signal(false);
+    opened = signal(0);
+  }
+
+  it('puts the 24px heading and its note above the card, never inside it', async () => {
+    const { el } = await render(Host);
+    const section = el.querySelector('ui-section')!;
+    expect(section.firstElementChild?.tagName).toBe('UI-SECTION-HEAD');
+    expect(section.querySelector('ui-section-head h2')?.textContent).toBe('House rules');
+    expect(section.querySelector('ui-section-head .note')?.textContent).toBe('90%');
+    expect(section.querySelector('ui-card ui-section-head')).toBeNull();
+    expect(getComputedStyle(section.querySelector('h2')!).fontSize).toBe('24px');
+  });
+
+  it('for organizers, the heading is a button with a chevron that opens the section', async () => {
+    const { el, host, fixture } = await render(Host);
+    expect(el.querySelector('ui-section button')).toBeNull();
+    host.editable.set(true);
     await fixture.whenStable();
-    expect(el.querySelector('.switch')).toBeNull();
-    expect(el.querySelector('p.label')?.textContent).toBe('Round 4 · Mon, Oct 12');
+    const head = el.querySelector<HTMLButtonElement>('ui-section > button')!;
+    expect(head.querySelector('ui-icon')).toBeTruthy();
+    head.click();
+    expect(host.opened()).toBe(1);
   });
 });
 

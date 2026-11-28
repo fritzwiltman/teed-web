@@ -52,7 +52,7 @@ export function slugFor(name: string, clash = false): string {
   selector: 'app-new-trip',
   imports: [UiButton, UiCard, UiField, UiHeaderBand],
   template: `
-    <ui-header-band title="New trip" back="/you" [backLabel]="backLabel()" />
+    <ui-header-band title="New trip" back="/profile" backLabel="Profile" />
     <main class="content">
       <form class="stack form" (submit)="save($event)" novalidate>
         <ui-card pad>
@@ -104,7 +104,7 @@ export function slugFor(name: string, clash = false): string {
   `,
   styles: `
     .form {
-      gap: var(--gap-cards);
+      gap: var(--gap-sections);
     }
   `,
 })
@@ -117,7 +117,6 @@ export class TripDetails {
   protected readonly f = signal<TripFields>(BLANK);
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
-  protected readonly backLabel = computed(() => this.me()?.display_name || 'You');
 
   protected text(event: Event): string {
     return (event.target as HTMLInputElement).value;
@@ -177,7 +176,7 @@ export class TripDetails {
       const trip = await this.create(f);
       await this.sessions.loadTrips();
       if (await this.sessions.open(trip.id)) await this.router.navigateByUrl('/home');
-      else await this.router.navigateByUrl('/you');
+      else await this.router.navigateByUrl('/profile');
     } catch (e) {
       this.error.set(e instanceof AdminError ? e.message : "Couldn't create the trip.");
     } finally {

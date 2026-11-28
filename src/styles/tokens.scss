@@ -81,7 +81,8 @@
   --s4: 16px;
   --s5: 20px;
   --s6: 24px;
-  --gap-cards: 14px;
+  /* Between sections on a page; a section's heading sits 10px above its card. */
+  --gap-sections: 28px;
   --tap: 44px; // the least anything you tap may be
   --column: 30rem; // phone-width column on a big screen
   --tab-bar: 64px; // height of the docked tab bar, without the safe area

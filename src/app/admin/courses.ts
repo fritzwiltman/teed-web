@@ -9,7 +9,7 @@ import { isPlaceholderIndex } from './opengolf';
   selector: 'app-courses',
   imports: [RouterLink, UiButton, UiCard, UiChip, UiField, UiHeaderBand, UiListRow, UiSkeleton],
   template: `
-    <ui-header-band title="Course library" back="/you" backLabel="You" />
+    <ui-header-band title="Course library" back="/profile" backLabel="Profile" />
     <main class="content">
       <a ui-button routerLink="/courses/add">Add a course</a>
 

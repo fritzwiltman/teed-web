@@ -224,6 +224,37 @@ export class UiCheckbox {
       margin: 0;
       text-align: left;
     }
+    /* The value on the left; a calendar or clock icon, whole, at the right (drawn here, so it is
+       the same on every phone; the browser's own picker button sits invisibly over it). */
+    ui-field input[type='date'],
+    ui-field input[type='time'] {
+      position: relative;
+      padding-right: 44px;
+      background-repeat: no-repeat;
+      background-position: right 14px center;
+      background-size: 20px 20px;
+    }
+    ui-field input[type='date'] {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237a877f' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h16v14H4zM4 10h16M8 3v4M16 3v4'/%3E%3C/svg%3E");
+    }
+    ui-field input[type='time'] {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237a877f' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2'/%3E%3C/svg%3E");
+    }
+    ui-field input::-webkit-datetime-edit {
+      min-width: 0;
+      overflow: hidden;
+    }
+    ui-field input::-webkit-calendar-picker-indicator {
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 44px;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
     ui-field.compact input {
       text-align: center;
       padding: 0 var(--s1);

@@ -1,4 +1,5 @@
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { NgTemplateOutlet, Location } from '@angular/common';
+import { Component, DestroyRef, computed, effect, inject, input, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { COURSE_RETURN } from '../admin/course-edit';
 import {
@@ -22,13 +23,12 @@ import {
   UiCard,
   UiCheckbox,
   UiConfirmSheet,
-  UiEditPill,
   UiField,
   UiHeaderBand,
   UiIndexSheet,
   UiListRow,
   UiPickerSheet,
-  UiSectionHead,
+  UiSection,
   UiSegmented,
   UiSkeleton,
   UiSwitch,
@@ -43,27 +43,28 @@ const DRAFT_KEY = 'teed.round-draft';
 
 /**
  * A round's own page. Everyone sees its setup, the strokes each player gets (laid out like GHIN)
- * and the scores so far. The organizer and co-organizers get Edit beside "Round setup", which
- * turns the setup into its edit mode in place: course, tees, holes, day and tee time, the group
- * (each player with a tees chip, and the amber "!" for a missing handicap index) and the game.
- * /trip/rounds/new opens straight into it.
+ * and the scores so far. There is no edit mode: the organizer and co-organizers always see the
+ * setup as rows they can change (course and tees open sheets; holes, day, tee time, the group with
+ * each player's tees chip and the amber "!" for a missing handicap index, and the game change in
+ * place), and every change saves as it is made. /trip/rounds/new is the same page for a round
+ * not made yet: it is added once a course (and its tees) is picked.
  */
 @Component({
   selector: 'app-round-page',
   imports: [
+    NgTemplateOutlet,
     RouterLink,
     UiBoard,
     UiButton,
     UiCard,
     UiCheckbox,
     UiConfirmSheet,
-    UiEditPill,
     UiField,
     UiHeaderBand,
     UiIndexSheet,
     UiListRow,
     UiPickerSheet,
-    UiSectionHead,
+    UiSection,
     UiSegmented,
     UiSkeleton,
     UiSwitch,
@@ -72,235 +73,228 @@ const DRAFT_KEY = 'teed.round-draft';
   template: `
     <ui-header-band [title]="heading()" back="/trip/courses" backLabel="Trip" />
     <main class="content">
-      @if (editing()) {
+      @if (canEdit()) {
         @if (loadingSetup()) {
           <ui-skeleton shape="block" height="320px" />
         } @else {
-          <ui-card aria-label="Round setup">
-            <ui-section-head title="Round setup">
-              @if (roundId()) {
-                <button
-                  ui-edit-pill
-                  action
-                  editing
-                  [disabled]="busy() || !ready()"
-                  (click)="save()"
-                ></button>
-              }
-            </ui-section-head>
-            <button
-              ui-list-row
-              type="button"
-              title="Course"
-              [detail]="courseName() || 'Pick a course'"
-              chevron
-              (click)="pickingCourse.set(true)"
-            ></button>
-            <button
-              ui-list-row
-              type="button"
-              title="Tees"
-              [detail]="roundTeeLine() || (f().course_id ? 'Pick the tees' : 'Pick a course first')"
-              chevron
-              [disabled]="!tees().length"
-              (click)="pickingTee.set(true)"
-            ></button>
-            <ui-list-row title="Holes">
-              <ui-segmented
-                label="Holes"
-                [options]="holeChoices"
-                [value]="f().holes"
-                (valueChange)="set('holes', $event ?? '18')"
-              />
-            </ui-list-row>
-            <div class="when pair">
-              <ui-field label="Day">
-                <input
-                  name="day"
-                  type="date"
-                  [value]="f().play_date"
-                  (change)="set('play_date', text($event))"
-                />
-              </ui-field>
-              <ui-field label="Tee time">
-                <input
-                  name="time"
-                  type="time"
-                  [value]="f().tee_time ?? ''"
-                  (change)="set('tee_time', text($event) || null)"
-                />
-              </ui-field>
-            </div>
-            @if (pastDay()) {
-              <p class="past" role="status">
-                <span class="mark" aria-hidden="true">!</span> {{ pastDay() }} has passed
-              </p>
-            }
-          </ui-card>
-
-          <ui-card aria-label="Players">
-            <ui-section-head [title]="'Players · ' + f().player_ids.length">
-              <span action class="column">Tees</span>
-            </ui-section-head>
-            @for (p of roster(); track p.id) {
-              <ui-list-row
-                [title]="p.name"
+          <ui-section title="Round setup" aria-label="Round setup">
+            <ui-card>
+              <button
+                ui-list-row
+                type="button"
+                title="Course"
+                [detail]="courseName() || 'Pick a course'"
+                chevron
+                (click)="pickingCourse.set(true)"
+              ></button>
+              <button
+                ui-list-row
+                type="button"
+                title="Tees"
                 [detail]="
-                  p.handicap_index === null
-                    ? 'No handicap index'
-                    : p.handicap_index.toFixed(1) + ' HCI'
+                  roundTeeLine() || (f().course_id ? 'Pick the tees' : 'Pick a course first')
                 "
-              >
-                @if (p.handicap_index === null) {
-                  <button
-                    after-title
-                    type="button"
-                    class="mark"
-                    [attr.aria-label]="'Add ' + p.name + '’s handicap index'"
-                    (click)="indexFor.set(p)"
-                  >
-                    !
-                  </button>
-                }
-                @if (picked(p.id) && tees().length) {
-                  <ui-tees-chip
-                    [tees]="tees()"
-                    [label]="p.name + '’s tees'"
-                    [value]="teeFor(p.id)"
-                    [changed]="ownTees(p.id)"
-                    (valueChange)="setPlayerTee(p.id, $event)"
+                chevron
+                [disabled]="!tees().length"
+                (click)="pickingTee.set(true)"
+              ></button>
+              <ui-list-row title="Holes">
+                <ui-segmented
+                  label="Holes"
+                  [options]="holeChoices"
+                  [value]="f().holes"
+                  (valueChange)="set('holes', $event ?? '18')"
+                />
+              </ui-list-row>
+              <div class="when pair">
+                <ui-field label="Day">
+                  <input
+                    name="day"
+                    type="date"
+                    [value]="f().play_date"
+                    (change)="set('play_date', text($event))"
                   />
-                }
-                <ui-checkbox
-                  [label]="p.name + ' plays'"
-                  [checked]="picked(p.id)"
-                  (checkedChange)="pick(p.id, $event)"
-                />
-              </ui-list-row>
-            }
-          </ui-card>
-
-          <ui-card aria-label="Game">
-            <ui-section-head title="Game" />
-            <label
-              ui-list-row
-              title="9-point game"
-              [detail]="threesome() ? null : 'For a group of exactly 3'"
-            >
-              <ui-switch
-                label="9-point game"
-                [checked]="f().nine_point && threesome()"
-                [disabled]="!threesome()"
-                (checkedChange)="set('nine_point', $event)"
-              />
-            </label>
-            @if (f().nine_point && threesome()) {
-              <ui-list-row title="A point is worth">
-                <ui-segmented
-                  label="A point is worth"
-                  [options]="pointChoices"
-                  [value]="f().point_value_cents"
-                  (valueChange)="set('point_value_cents', $event ?? 50)"
-                />
-              </ui-list-row>
-            }
-            <label
-              ui-list-row
-              title="Nassau"
-              [detail]="twosome() ? null : 'For a group of exactly 2'"
-            >
-              <ui-switch
-                label="Nassau"
-                [checked]="!!f().nassau && twosome()"
-                [disabled]="!twosome()"
-                (checkedChange)="setNassau($event)"
-              />
-            </label>
-            @if (twosome() && f().nassau; as n) {
-              @if (customStakes()) {
-                <div class="stakes three">
-                  <ui-field label="Front ($)">
-                    <input
-                      name="stake-front"
-                      inputmode="decimal"
-                      autocomplete="off"
-                      [value]="stakes().front"
-                      (input)="setStake('front', text($event))"
-                    />
-                  </ui-field>
-                  <ui-field label="Back ($)">
-                    <input
-                      name="stake-back"
-                      inputmode="decimal"
-                      autocomplete="off"
-                      [value]="stakes().back"
-                      (input)="setStake('back', text($event))"
-                    />
-                  </ui-field>
-                  <ui-field label="Overall ($)">
-                    <input
-                      name="stake-overall"
-                      inputmode="decimal"
-                      autocomplete="off"
-                      [value]="stakes().overall"
-                      (input)="setStake('overall', text($event))"
-                    />
-                  </ui-field>
-                </div>
-              } @else {
-                <div class="stakes pair">
-                  <ui-field label="Each ($)">
-                    <input
-                      name="stake-each"
-                      inputmode="decimal"
-                      autocomplete="off"
-                      [value]="stakes().front"
-                      (input)="setEach(text($event))"
-                    />
-                  </ui-field>
-                  <button
-                    ui-button
-                    type="button"
-                    variant="text"
-                    class="customize"
-                    (click)="customStakes.set(true)"
-                  >
-                    Customize
-                  </button>
-                </div>
+                </ui-field>
+                <ui-field label="Tee time">
+                  <input
+                    name="time"
+                    type="time"
+                    [value]="f().tee_time ?? ''"
+                    (change)="set('tee_time', text($event) || null)"
+                  />
+                </ui-field>
+              </div>
+              @if (pastDay()) {
+                <p class="past" role="status">
+                  <span class="mark" aria-hidden="true">!</span> {{ pastDay() }} has passed
+                </p>
               }
-              <ui-list-row title="Press when">
-                <ui-segmented
-                  label="Press when"
-                  [options]="pressChoices"
-                  [value]="n.press_at"
-                  [disabled]="scored()"
-                  (valueChange)="setPress('press_at', $event ?? 'closed')"
-                />
-              </ui-list-row>
+            </ui-card>
+          </ui-section>
+
+          <ui-section [title]="'Players · ' + f().player_ids.length" aria-label="Players">
+            <span action class="column">Tees</span>
+            <ui-card>
+              @for (p of roster(); track p.id) {
+                <ui-list-row
+                  [title]="p.name"
+                  [detail]="
+                    p.handicap_index === null
+                      ? 'No handicap index'
+                      : p.handicap_index.toFixed(1) + ' HCI'
+                  "
+                >
+                  @if (p.handicap_index === null) {
+                    <button
+                      after-title
+                      type="button"
+                      class="mark"
+                      [attr.aria-label]="'Add ' + p.name + '’s handicap index'"
+                      (click)="indexFor.set(p)"
+                    >
+                      !
+                    </button>
+                  }
+                  @if (picked(p.id) && tees().length) {
+                    <ui-tees-chip
+                      [tees]="tees()"
+                      [label]="p.name + '’s tees'"
+                      [value]="teeFor(p.id)"
+                      [changed]="ownTees(p.id)"
+                      (valueChange)="setPlayerTee(p.id, $event)"
+                    />
+                  }
+                  <ui-checkbox
+                    [label]="p.name + ' plays'"
+                    [checked]="picked(p.id)"
+                    (checkedChange)="pick(p.id, $event)"
+                  />
+                </ui-list-row>
+              }
+            </ui-card>
+          </ui-section>
+
+          <ui-section title="Game" aria-label="Game">
+            <ui-card>
               <label
                 ui-list-row
-                title="Auto press"
-                [detail]="scored() ? 'Set before the round' : null"
+                title="9-point game"
+                [detail]="threesome() ? null : 'For a group of exactly 3'"
               >
                 <ui-switch
-                  label="Auto press"
-                  [checked]="n.auto_press"
-                  [disabled]="scored()"
-                  (checkedChange)="setPress('auto_press', $event)"
+                  label="9-point game"
+                  [checked]="f().nine_point && threesome()"
+                  [disabled]="!threesome()"
+                  (checkedChange)="set('nine_point', $event)"
                 />
               </label>
-            }
-          </ui-card>
+              @if (f().nine_point && threesome()) {
+                <ui-list-row title="A point is worth">
+                  <ui-segmented
+                    label="A point is worth"
+                    [options]="pointChoices"
+                    [value]="f().point_value_cents"
+                    (valueChange)="set('point_value_cents', $event ?? 50)"
+                  />
+                </ui-list-row>
+              }
+              <label
+                ui-list-row
+                title="Nassau"
+                [detail]="twosome() ? null : 'For a group of exactly 2'"
+              >
+                <ui-switch
+                  label="Nassau"
+                  [checked]="!!f().nassau && twosome()"
+                  [disabled]="!twosome()"
+                  (checkedChange)="setNassau($event)"
+                />
+              </label>
+              @if (twosome() && f().nassau; as n) {
+                @if (customStakes()) {
+                  <div class="stakes three">
+                    <ui-field label="Front ($)">
+                      <input
+                        name="stake-front"
+                        inputmode="decimal"
+                        autocomplete="off"
+                        [value]="stakes().front"
+                        (input)="setStake('front', text($event))"
+                      />
+                    </ui-field>
+                    <ui-field label="Back ($)">
+                      <input
+                        name="stake-back"
+                        inputmode="decimal"
+                        autocomplete="off"
+                        [value]="stakes().back"
+                        (input)="setStake('back', text($event))"
+                      />
+                    </ui-field>
+                    <ui-field label="Overall ($)">
+                      <input
+                        name="stake-overall"
+                        inputmode="decimal"
+                        autocomplete="off"
+                        [value]="stakes().overall"
+                        (input)="setStake('overall', text($event))"
+                      />
+                    </ui-field>
+                  </div>
+                } @else {
+                  <div class="stakes pair">
+                    <ui-field label="Each ($)">
+                      <input
+                        name="stake-each"
+                        inputmode="decimal"
+                        autocomplete="off"
+                        [value]="stakes().front"
+                        (input)="setEach(text($event))"
+                      />
+                    </ui-field>
+                    <button
+                      ui-button
+                      type="button"
+                      variant="text"
+                      class="customize"
+                      (click)="customStakes.set(true)"
+                    >
+                      Customize
+                    </button>
+                  </div>
+                }
+                <ui-list-row title="Press when">
+                  <ui-segmented
+                    label="Press when"
+                    [options]="pressChoices"
+                    [value]="n.press_at"
+                    [disabled]="scored()"
+                    (valueChange)="setPress('press_at', $event ?? 'closed')"
+                  />
+                </ui-list-row>
+                <label
+                  ui-list-row
+                  title="Auto press"
+                  [detail]="scored() ? 'Set before the round' : null"
+                >
+                  <ui-switch
+                    label="Auto press"
+                    [checked]="n.auto_press"
+                    [disabled]="scored()"
+                    (checkedChange)="setPress('auto_press', $event)"
+                  />
+                </label>
+              }
+            </ui-card>
+          </ui-section>
 
           @if (error(); as text) {
             <p class="error-text" role="alert">{{ text }}</p>
           }
-          @if (!roundId()) {
-            <button ui-button type="button" [busy]="busy()" [disabled]="!ready()" (click)="save()">
-              {{ busy() ? 'Adding…' : 'Add round' }}
-            </button>
-          } @else {
+          @if (view(); as v) {
+            <ng-container *ngTemplateOutlet="played; context: { $implicit: v }" />
+          }
+          @if (id()) {
             <button
               ui-button
               type="button"
@@ -349,48 +343,50 @@ const DRAFT_KEY = 'teed.round-draft';
           />
         }
       } @else if (view(); as v) {
-        <ui-card aria-label="Round setup">
-          <ui-section-head title="Round setup">
-            @if (canEdit()) {
-              <button ui-edit-pill action (click)="startEdit()"></button>
-            }
-          </ui-section-head>
-          <ui-list-row [title]="v.row.courses?.name ?? ''" [detail]="when()" />
-          <ui-list-row title="Tees" [value]="viewTees()" />
-          <ui-list-row title="Holes" [value]="holes()" />
-          @for (game of games(); track game.name) {
-            <ui-list-row [title]="game.name" [value]="game.value" />
-          }
-        </ui-card>
-
-        <ui-board
-          plain
-          aria-label="Strokes"
-          title="Strokes"
-          [note]="rule()"
-          [columns]="strokes().columns"
-          [valueColumn]="strokes().columns.length - 1"
-          [rows]="strokes().rows"
-        />
-
-        @if (scores().length) {
-          <ui-card aria-label="Scores">
-            <ui-section-head title="Scores" />
-            @for (line of scores(); track line.name) {
-              <ui-list-row [title]="line.name" [detail]="line.holes" [value]="line.gross" />
+        <ui-section title="Round setup" aria-label="Round setup">
+          <ui-card>
+            <ui-list-row [title]="v.row.courses?.name ?? ''" [detail]="when()" />
+            <ui-list-row title="Tees" [value]="viewTees()" />
+            <ui-list-row title="Holes" [value]="holes()" />
+            @for (game of games(); track game.name) {
+              <ui-list-row [title]="game.name" [value]="game.value" />
             }
           </ui-card>
-        }
-
-        <a ui-button variant="outline" routerLink="/score" [queryParams]="{ round: v.row.id }">
-          Scorecard
-        </a>
+        </ui-section>
+        <ng-container *ngTemplateOutlet="played; context: { $implicit: v }" />
       } @else if (loading()) {
         <ui-skeleton shape="block" height="260px" />
       } @else {
         <ui-card pad><p>That round isn't on this trip.</p></ui-card>
       }
     </main>
+
+    <!-- The strokes, the scores and the scorecard: everyone sees these under the setup. -->
+    <ng-template #played let-v>
+      <ui-board
+        plain
+        aria-label="Strokes"
+        title="Strokes"
+        [note]="rule()"
+        [columns]="strokes().columns"
+        [valueColumn]="strokes().columns.length - 1"
+        [rows]="strokes().rows"
+      />
+
+      @if (scores().length) {
+        <ui-section title="Scores" aria-label="Scores">
+          <ui-card>
+            @for (line of scores(); track line.name) {
+              <ui-list-row [title]="line.name" [detail]="line.holes" [value]="line.gross" />
+            }
+          </ui-card>
+        </ui-section>
+      }
+
+      <a ui-button variant="outline" routerLink="/score" [queryParams]="{ round: v.row.id }">
+        Scorecard
+      </a>
+    </ng-template>
   `,
   styles: `
     .when {
@@ -455,16 +451,25 @@ export class RoundPage {
 
   protected readonly loading = signal(true);
   protected readonly tripId = computed(() => this.sessions.session()?.trip.id);
+  /** The round's id: from the address, or the one just added on /trip/rounds/new. */
+  protected readonly id = computed(() => this.roundId() ?? this.created());
+  private readonly created = signal<string | null>(null);
   protected readonly view = computed(
-    () => this.live.for(this.tripId()).find((r) => r.row.id === this.roundId()) ?? null,
+    () => this.live.for(this.tripId()).find((r) => r.row.id === this.id()) ?? null,
   );
   protected readonly canEdit = computed(
     () => this.sessions.canManage() && this.sessions.session()?.trip.status !== 'final',
   );
 
-  // ── Edit mode ──────────────────────────────────────────────────────────────
+  // ── The setup, as organizers change it ─────────────────────────────────────
 
-  protected readonly editing = signal(false);
+  /** The setup has been loaded (once per page). */
+  private readonly editing = signal(false);
+  /** A change waiting to be saved, and whether a save is under way. */
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  private saving = false;
+  private again = false;
+  private readonly location = inject(Location);
   protected readonly loadingSetup = signal(false);
   protected readonly courses = signal<CourseChoice[]>([]);
   protected readonly roster = signal<RosterPlayer[]>([]);
@@ -511,7 +516,7 @@ export class RoundPage {
   }));
 
   protected readonly heading = computed(() => {
-    if (!this.roundId()) return 'Add round';
+    if (!this.id()) return 'Add round';
     const number = this.view()?.row.round_number ?? this.number();
     return number ? `Round ${number}` : 'Round';
   });
@@ -639,16 +644,10 @@ export class RoundPage {
     };
   });
 
-  /** "100% · off the low man" */
+  /** The allowance alone: "90%". */
   protected readonly rule = computed(() => {
     const rules = this.live.rules();
-    if (!rules) return '';
-    return [
-      `${Math.round(Number(rules.handicap_allowance) * 100)}%`,
-      rules.strokes_off_low ? 'off the low man' : '',
-    ]
-      .filter(Boolean)
-      .join(' · ');
+    return rules ? `${Math.round(Number(rules.handicap_allowance) * 100)}%` : '';
   });
 
   constructor() {
@@ -658,10 +657,16 @@ export class RoundPage {
       if (this.live.tripId() === tripId) this.loading.set(false);
       else void this.live.load(tripId).finally(() => this.loading.set(false));
     });
-    // A new round opens in edit mode; so does coming back from adding a course.
+    // Organizers get the setup to change, straight away.
     effect(() => {
-      const tripId = this.tripId();
-      if (tripId && (!this.roundId() || this.course())) void this.startEdit();
+      if (this.tripId() && this.canEdit()) void this.startEdit();
+    });
+    inject(DestroyRef).onDestroy(() => {
+      // Leaving with a change not yet sent: send it now.
+      if (this.saveTimer) {
+        clearTimeout(this.saveTimer);
+        void this.save();
+      }
     });
   }
 
@@ -671,7 +676,17 @@ export class RoundPage {
 
   protected set<K extends keyof RoundSetupFields>(key: K, value: RoundSetupFields[K]): void {
     this.f.update((f) => ({ ...f, [key]: value }));
+    this.changed();
+  }
+
+  /** Every change saves on its own, a moment after the last one (typing a stake is one save). */
+  private changed(): void {
     this.error.set(null);
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      void this.save();
+    }, 400);
   }
 
   protected setNassau(on: boolean): void {
@@ -687,12 +702,12 @@ export class RoundPage {
   /** "Each": one amount for the front, the back and the overall. */
   protected setEach(text: string): void {
     this.stakes.set({ front: text, back: text, overall: text });
-    this.error.set(null);
+    this.changed();
   }
 
   protected setStake(side: 'front' | 'back' | 'overall', text: string): void {
     this.stakes.update((s) => ({ ...s, [side]: text }));
-    this.error.set(null);
+    this.changed();
   }
 
   /** Puts a Nassau's stakes in the fields: one amount when all three match. */
@@ -729,13 +744,13 @@ export class RoundPage {
       tee_id: tees.length === 1 ? tees[0].id : '',
       player_tees: {},
     }));
-    this.error.set(null);
+    this.changed();
   }
 
   /** The round's tees, like GHIN: picking them puts every player on them. */
   protected setRoundTee(teeId: string): void {
     this.f.update((f) => ({ ...f, tee_id: teeId, player_tees: {} }));
-    this.error.set(null);
+    this.changed();
   }
 
   protected picked(playerId: string): boolean {
@@ -780,7 +795,7 @@ export class RoundPage {
       sessionStorage.setItem(
         DRAFT_KEY,
         JSON.stringify({
-          round: this.roundId() ?? 'new',
+          round: this.id() ?? 'new',
           fields: {
             ...this.f(),
             nassau: this.f().nassau && { ...this.f().nassau, ...(this.stakeCents() ?? {}) },
@@ -790,7 +805,7 @@ export class RoundPage {
     } catch {
       // storage unavailable: the form starts over
     }
-    const here = this.roundId() ? `/trip/rounds/${this.roundId()}` : '/trip/rounds/new';
+    const here = this.id() ? `/trip/rounds/${this.id()}` : '/trip/rounds/new';
     try {
       sessionStorage.setItem(COURSE_RETURN, here);
     } catch {
@@ -820,38 +835,50 @@ export class RoundPage {
     }
   }
 
-  /** Done (or Add round): saves the round, then shows it. */
-  protected async save(): Promise<void> {
+  /**
+   * Saves the setup as it stands, once it can be (a course and tees, a day, someone playing).
+   * One save at a time; a change made during one is saved straight after. The first save of a
+   * new round adds it, and the address becomes the round's own.
+   */
+  private async save(): Promise<void> {
     const tripId = this.tripId();
-    if (!tripId || this.busy() || !this.ready()) return;
-    this.busy.set(true);
-    this.error.set(null);
+    if (!tripId || !this.ready()) return;
+    if (this.saving) {
+      this.again = true;
+      return;
+    }
+    const f = this.f();
+    const playsNassau = !!f.nassau && this.twosome();
+    const stakes = playsNassau ? this.stakeCents() : null;
+    if (playsNassau && !stakes) {
+      this.error.set('A stake is an amount in dollars.');
+      return;
+    }
+    this.saving = true;
     try {
-      const f = this.f();
-      const playsNassau = !!f.nassau && this.twosome();
-      const stakes = playsNassau ? this.stakeCents() : null;
-      if (playsNassau && !stakes) {
-        this.error.set('A stake is an amount in dollars.');
-        return;
-      }
-      const id = await this.data.saveRound(tripId, this.roundId() ?? null, {
+      const id = await this.data.saveRound(tripId, this.id(), {
         ...f,
         nine_point: f.nine_point && this.threesome(),
         nassau: playsNassau ? { ...f.nassau!, ...stakes! } : null,
       });
+      if (!this.id()) {
+        this.created.set(id);
+        this.location.replaceState(`/trip/rounds/${id}`);
+      }
       await this.live.load(tripId);
-      this.editing.set(false);
-      if (!this.roundId() || this.course())
-        await this.router.navigate(['/trip/rounds', id], { replaceUrl: true });
     } catch (e) {
       this.error.set(e instanceof AdminError ? e.message : "Couldn't save the round.");
     } finally {
-      this.busy.set(false);
+      this.saving = false;
+    }
+    if (this.again) {
+      this.again = false;
+      await this.save();
     }
   }
 
   protected async remove(): Promise<void> {
-    const roundId = this.roundId();
+    const roundId = this.id();
     const tripId = this.tripId();
     if (!roundId || !tripId || this.busy()) return;
     this.busy.set(true);
@@ -868,8 +895,8 @@ export class RoundPage {
     }
   }
 
-  /** Into edit mode: the course library, the people, and this round's setup (or a new one's). */
-  protected async startEdit(): Promise<void> {
+  /** Loads what changing the setup needs: the course library, the people, and this round's setup (or a new one's). */
+  private async startEdit(): Promise<void> {
     const tripId = this.tripId();
     if (!tripId || this.editing()) return;
     this.editing.set(true);
@@ -940,7 +967,7 @@ export class RoundPage {
         fields: RoundSetupFields;
       } | null;
       sessionStorage.removeItem(DRAFT_KEY);
-      if (saved && saved.round === (this.roundId() ?? 'new')) {
+      if (saved && saved.round === (this.id() ?? 'new')) {
         this.f.set(saved.fields);
         if (saved.fields.nassau) this.showStakes(saved.fields.nassau);
       }

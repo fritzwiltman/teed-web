@@ -78,18 +78,31 @@ M3.6 replaced the codes below with accounts and "co-admins" with co-organizers: 
 - **Alerts:**
   - Three levels for organizer announcements: Announcement (green), Important (amber) and Urgent (red, sent time-sensitive).
   - Saving a tee time or itinerary change offers "Notify everyone?"
-- **One app for everyone** (M3.6 screens, replacing "organizer mode"):
-  - Everyone gets Home · Scorecard · Board · Trip; spectators Home · Board. No Manage toggle, no organizer shell.
-  - Organizer powers sit in place, gated by role: an Edit pill beside the title of what it edits (Edit becomes a
-    filled Done in the same spot), Alert on Home, and cards that appear only when needed (Publish on a draft,
-    Review for suggested changes, Finalize once all scores are in). The app admin counts as organizer.
-  - The trip line in every trip header ("SOUTHERN PINES · OCT 8–12 ⌄") opens the trip switcher: you (to You),
-    then current and upcoming trips.
-  - A round's setup lives on its own page (Trip › Courses › the round) and is edited there in place.
-  - "Publish", then a separate prompt to text everyone their link.
+- **One app for everyone** (M3.6 screens, replacing "organizer mode"; navigation and editing settled in M3.6 polish):
+  - Five tabs: Home · Scorecard · Board · Trip · Profile. Spectators get Home · Board. No Manage toggle, no
+    organizer shell.
+  - Home, Scorecard, Board and Trip follow the **current trip**: one in progress, else the one picked on Profile
+    on this phone, else the next, else the first (an in-progress trip wins whenever the app opens). Someone on no
+    trip sees Profile alone, with no tab bar.
+  - Profile (was "You"): the teed lockup as its header; Trips, then Your golf (name, handicap index, email); trip
+    creators get "+ New trip" floating above the tab bar. Career and head to head wait for the trip summaries.
+  - The trip line in every trip header is a plain label. There is no trip switcher: another trip opens from Profile.
+  - **No edit mode.** Organizer powers sit in place, gated by role: organizers always see chevrons on the rows they
+    can change and "+ Add" rows, and tapping one opens its sheet; Info's sections open their sheets from a chevron
+    on the heading; round setup changes in place and saves as it goes. Alert on Home, and cards that appear only
+    when needed (Publish and first steps on a draft, Review for suggested changes, Finalize once all scores are
+    in). The app admin counts as organizer.
+  - During your live round the Scorecard tab is filled, with the red dot pulsing (still under Reduce Motion).
+  - Section headings sit above their cards (24 px), 10 px to the card, 28 px between sections.
+  - Tapping a player on any round board (players and spectators) opens the group's hole-by-hole card.
+  - A round's setup lives on its own page (Trip › Courses › the round). "+ Add a round" opens that page for a
+    round not made yet; it is added once a course and tees are picked.
+  - "Publish", then a separate prompt to text everyone their link. Saving a player never shares; invites go out
+    from "Text invites".
   - Trip badges read Draft, Upcoming, In progress or Final (from the status and the dates). "Live" and the red dot
     only ever mean a round in play: at least one score in, and not final.
-- **Trip tab:** "Trip overview": Itinerary · Courses · People · Info. Courses has no Edit (each round has its own
+  - Screens fade between tabs and slide for going deeper and back; no motion under Reduce Motion.
+- **Trip tab:** "Trip details": Itinerary · Courses · People · Info. Courses has no Edit (each round has its own
   page; organizers get "+ Add a round"). The stay is the itinerary's lodging item for now. Buy-in is one amount
   per trip until per-round buy-ins exist.
 

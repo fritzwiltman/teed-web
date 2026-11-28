@@ -16,10 +16,9 @@ import {
   UiButton,
   UiCard,
   UiConfirmSheet,
-  UiEditPill,
   UiField,
   UiListRow,
-  UiSectionHead,
+  UiSection,
   UiSegmented,
   UiSheet,
   UiSkeleton,
@@ -37,9 +36,10 @@ const ROLE_NAME: Record<Role, string> = {
 
 /**
  * Trip › People: everyone on the trip, the role under each name and the handicap index on the
- * right. Organizers see one amber "!" for anything to act on (no email, hasn't joined, not paid),
- * and Edit beside "Players · 4": rows open the player sheet, "+ Add a player" sits at the bottom,
- * and the spectator link and "Text invites" appear. Only the organizer (or the app admin) picks
+ * right. Organizers always see one amber "!" for anything to act on (no email, hasn't joined,
+ * not paid), a chevron on each row (it opens the player sheet), "+ Add a player", the spectator
+ * link and "Text invites". There is no edit mode. Saving a player never opens the share sheet:
+ * invites go out only from "Text invites". Only the organizer (or the app admin) picks
  * co-organizers, hands the trip off, and removes a co-organizer.
  */
 @Component({
@@ -49,10 +49,9 @@ const ROLE_NAME: Record<Role, string> = {
     UiButton,
     UiCard,
     UiConfirmSheet,
-    UiEditPill,
     UiField,
     UiListRow,
-    UiSectionHead,
+    UiSection,
     UiSegmented,
     UiSheet,
     UiSkeleton,
@@ -63,99 +62,92 @@ const ROLE_NAME: Record<Role, string> = {
     }
 
     @if (players(); as list) {
-      <ui-card aria-label="Players">
-        <ui-section-head [title]="'Players · ' + list.length">
-          @if (canEdit()) {
-            <button
-              ui-edit-pill
-              action
-              [editing]="editing()"
-              (click)="editing.set(!editing())"
-            ></button>
+      <ui-section [title]="'Players · ' + list.length" aria-label="Players">
+        <ui-card>
+          <div class="columns" aria-hidden="true"><span>Player</span><span>HCI</span></div>
+          @for (p of list; track p.id) {
+            @if (canEdit()) {
+              <button
+                ui-list-row
+                type="button"
+                [title]="p.name"
+                [detail]="roleName(p.role)"
+                [value]="index(p)"
+                chevron
+                (click)="openPlayer(p)"
+              >
+                @if (reasons(p).length) {
+                  <ui-attention after-title [reasons]="reasons(p)" />
+                }
+              </button>
+            } @else {
+              <ui-list-row [title]="p.name" [detail]="roleName(p.role)" [value]="index(p)">
+                @if (reasons(p).length) {
+                  <ui-attention after-title [reasons]="reasons(p)" />
+                }
+              </ui-list-row>
+            }
           }
-        </ui-section-head>
-        <div class="columns" aria-hidden="true"><span>Player</span><span>HCI</span></div>
-        @for (p of list; track p.id) {
-          @if (editing()) {
+          @if (canEdit()) {
             <button
               ui-list-row
               type="button"
-              [title]="p.name"
-              [detail]="roleName(p.role)"
-              [value]="index(p)"
-              chevron
-              (click)="openPlayer(p)"
-            >
-              @if (reasons(p).length) {
-                <ui-attention after-title [reasons]="reasons(p)" />
-              }
-            </button>
-          } @else {
-            <ui-list-row [title]="p.name" [detail]="roleName(p.role)" [value]="index(p)">
-              @if (reasons(p).length) {
-                <ui-attention after-title [reasons]="reasons(p)" />
-              }
-            </ui-list-row>
+              icon="plus"
+              title="Add a player"
+              (click)="openPlayer(null)"
+            ></button>
           }
-        }
-        @if (editing()) {
-          <button
-            ui-list-row
-            type="button"
-            icon="plus"
-            title="Add a player"
-            (click)="openPlayer(null)"
-          ></button>
-        }
-      </ui-card>
+        </ui-card>
+      </ui-section>
     } @else if (!error()) {
       <ui-skeleton shape="block" height="230px" />
     }
 
-    @if (players() && trip()?.status !== 'draft' && (spectator() || editing())) {
-      <ui-card aria-label="Spectators">
-        <ui-section-head title="Spectators" />
-        @if (spectator(); as token) {
-          <ui-list-row title="Read-only link" detail="No sign-in needed">
-            <button
-              ui-button
-              size="small"
-              variant="outline"
-              type="button"
-              (click)="shareSpectator(token)"
-            >
-              {{ copied() === 'spectator' ? 'Copied' : 'Share' }}
-            </button>
-          </ui-list-row>
-          @if (editing()) {
+    @if (players() && trip()?.status !== 'draft' && (spectator() || canEdit())) {
+      <ui-section title="Spectators" aria-label="Spectators">
+        <ui-card>
+          @if (spectator(); as token) {
+            <ui-list-row title="Read-only link" detail="No sign-in needed">
+              <button
+                ui-button
+                size="small"
+                variant="outline"
+                type="button"
+                (click)="shareSpectator(token)"
+              >
+                {{ copied() === 'spectator' ? 'Copied' : 'Share' }}
+              </button>
+            </ui-list-row>
+            @if (canEdit()) {
+              <button
+                ui-list-row
+                type="button"
+                title="Reset the link"
+                [disabled]="busy()"
+                (click)="resetting.set(true)"
+              ></button>
+            }
+          } @else {
             <button
               ui-list-row
               type="button"
-              title="Reset the link"
+              icon="plus"
+              title="Create spectator link"
               [disabled]="busy()"
-              (click)="resetting.set(true)"
+              (click)="resetSpectator()"
             ></button>
           }
-        } @else {
-          <button
-            ui-list-row
-            type="button"
-            icon="plus"
-            title="Create spectator link"
-            [disabled]="busy()"
-            (click)="resetSpectator()"
-          ></button>
-        }
-      </ui-card>
+        </ui-card>
+      </ui-section>
     }
 
-    @if (editing() && toInvite().length) {
+    @if (canEdit() && toInvite().length) {
       @if (sendingTo(); as p) {
-        <ui-card pad aria-label="Text invites">
-          <ui-section-head
-            title="Text invites"
-            [note]="sending()! + 1 + ' of ' + toInvite().length"
-          />
+        <ui-section
+          title="Text invites"
+          [note]="sending()! + 1 + ' of ' + toInvite().length"
+          aria-label="Text invites"
+        >
           <div class="actions">
             <button ui-button size="small" type="button" [disabled]="busy()" (click)="text(p)">
               {{ p.phone ? 'Text' : 'Share with' }} {{ p.name }}
@@ -164,7 +156,7 @@ const ROLE_NAME: Record<Role, string> = {
               {{ sending()! + 1 < toInvite().length ? 'Next' : 'Done' }}
             </button>
           </div>
-        </ui-card>
+        </ui-section>
       } @else {
         <button ui-button type="button" (click)="sending.set(0)">
           Text invites to {{ toInvite().length }}
@@ -230,9 +222,7 @@ const ROLE_NAME: Record<Role, string> = {
         @if (formError(); as text) {
           <p class="error-text" role="alert">{{ text }}</p>
         }
-        <button ui-button type="submit" [busy]="busy()">
-          {{ !current() || current()?.claimed === false ? 'Save and text invite' : 'Save' }}
-        </button>
+        <button ui-button type="submit" [busy]="busy()">Save</button>
         @if (current(); as p) {
           @if (canRemove(p)) {
             <button
@@ -308,7 +298,6 @@ export class TripPeople {
   protected readonly canEdit = computed(
     () => this.role() !== null && this.role() !== 'player' && this.trip()?.status !== 'final',
   );
-  protected readonly editing = signal(false);
   protected readonly spectator = signal<string | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -453,27 +442,18 @@ export class TripPeople {
     };
   }
 
-  /** Save (and text the invite to someone who hasn't joined). */
+  /** Saves the player. */
   protected async save(event: Event): Promise<void> {
     event.preventDefault();
     const tripId = this.tripId();
     const fields = this.read();
     if (!fields || !tripId) return;
     const p = this.current();
-    if (!p) {
-      let added: { id: string; token: string | null } | null = null;
-      const done = await this.run(async () => {
-        added = await this.data.addMember(tripId, fields);
-      });
-      if (!done) return;
-      this.closeSheet();
-      const invite = added as { id: string; token: string | null } | null;
-      if (invite?.token) await this.deliver(invite.id, fields.phone, this.inviteText(invite.token));
-      return;
-    }
-    if (!(await this.run(() => this.data.updateMember(p, fields)))) return;
-    this.closeSheet();
-    if (p.claimed === false) await this.text({ ...p, phone: fields.phone });
+    // Saving never opens the share sheet: invites go out from "Text invites".
+    const done = p
+      ? await this.run(() => this.data.updateMember(p, fields))
+      : await this.run(() => this.data.addMember(tripId, fields));
+    if (done) this.closeSheet();
   }
 
   protected async remove(): Promise<void> {
@@ -587,10 +567,7 @@ export class TripPeople {
       this.trip.set(trip);
       this.role.set(role);
       this.players.set(players);
-      if (sendAll && this.toInvite().length) {
-        this.editing.set(true);
-        this.sending.set(0);
-      }
+      if (sendAll && this.toInvite().length) this.sending.set(0);
       if (trip.status !== 'draft') {
         // The link is a convenience here: the page works without it.
         this.spectator.set(await this.data.spectatorToken(id, 'get').catch(() => null));

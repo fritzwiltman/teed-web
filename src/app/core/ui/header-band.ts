@@ -19,13 +19,11 @@ import { IconName, UiIcon } from './icon';
  *
  *   main       label line + title
  *   sub-page   back link + title            (give `back`)
- *   trip       the trip line (with a down arrow when `switcher`) + title, and an optional pill
+ *   trip       the trip line (a plain label) + title, and an optional pill
  *
  * It sticks to the top. Once the big title has scrolled away it becomes a compact bar: the title
  * alone, small and centred, with the back chevron and the action kept.
  *
- * `switcher` makes the label line a button with a down arrow ("SOUTHERN PINES · OCT 8–12 ⌄"):
- * it emits `switched`, and the page opens the trip switcher. Spectators get no arrow.
  * `action` is the small outlined pill at the top right: Alert on an organizer's Home.
  * `titleTap` makes the big title a button too ("Hole 7 ⌄" opens the hole picker).
  *
@@ -43,11 +41,6 @@ import { IconName, UiIcon } from './icon';
             <ui-icon name="chevron-left" />
             <span>{{ backLabel() }}</span>
           </a>
-        } @else if (label() && switcher()) {
-          <button type="button" class="label switch" (click)="switched.emit()">
-            <span>{{ label() }}</span>
-            <ui-icon name="chevron-down" />
-          </button>
         } @else if (label()) {
           <p class="label">{{ label() }}</p>
         }
@@ -98,7 +91,8 @@ import { IconName, UiIcon } from './icon';
       position: sticky;
       top: 0;
       z-index: 20;
-      padding-top: env(safe-area-inset-top);
+      /* Clear of the status bar and the notch, with nothing laid over it. */
+      padding-top: calc(env(safe-area-inset-top) + 8px);
       transition: box-shadow 0.2s;
     }
     .bar.stuck {
@@ -131,26 +125,6 @@ import { IconName, UiIcon } from './icon';
     }
     .stuck .label {
       opacity: 0;
-    }
-    .switch {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      min-height: var(--tap);
-      padding: 0;
-      border: 0;
-      background: none;
-      color: inherit;
-      font-family: inherit;
-      cursor: pointer;
-    }
-    .switch span {
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .switch ui-icon {
-      width: 14px;
-      height: 14px;
     }
     .title-tap {
       display: inline-flex;
@@ -254,9 +228,6 @@ export class UiHeaderBand {
   readonly actionLink = input<string | readonly unknown[]>();
   readonly actionIcon = input<IconName>();
   readonly acted = output<void>();
-  /** The label line is the trip switcher's button. */
-  readonly switcher = input(false, { transform: booleanAttribute });
-  readonly switched = output<void>();
   /** The big title is a button with a down arrow. */
   readonly titleTap = input(false, { transform: booleanAttribute });
   readonly titleTapped = output<void>();

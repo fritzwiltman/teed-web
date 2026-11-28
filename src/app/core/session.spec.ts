@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { AuthService, Me } from './auth';
-import { MyTrip, SessionService } from './session';
+import { MyTrip, SessionService, currentTrip } from './session';
 import { SUPABASE } from './supabase';
 
 const ME = { id: 'u1' } as Me;
@@ -107,10 +107,38 @@ describe('SessionService', () => {
       expect(sessions.session()?.trip.id).toBe('t1');
     });
 
-    it('is You when nothing is in progress', async () => {
+    it('with nothing in progress, is the next trip’s Home', async () => {
+      myTrips = [trip({ id: 't0', bucket: 'past', stage: 'final' }), trip({ id: 't1' })];
       const sessions = make();
-      expect(await sessions.startUrl()).toBe('/you');
+      expect(await sessions.startUrl()).toBe('/home');
+      expect(sessions.session()?.trip.id).toBe('t1');
+    });
+
+    it('is Profile alone when I am on no trip', async () => {
+      myTrips = [];
+      const sessions = make();
+      expect(await sessions.startUrl()).toBe('/profile');
       expect(sessions.session()).toBeNull();
+    });
+
+    it('keeps the trip picked on Profile on this phone, but one in progress wins at launch', async () => {
+      myTrips = [
+        trip({ id: 'next' }),
+        trip({ id: 'old', bucket: 'past', stage: 'final', member_id: 'm1' }),
+      ];
+      const first = make();
+      await first.loadTrips();
+      expect(await first.pick('old')).toBe(true);
+      TestBed.resetTestingModule();
+      const again = make();
+      expect(await again.startUrl()).toBe('/home');
+      expect(again.session()?.trip.id).toBe('old');
+
+      TestBed.resetTestingModule();
+      myTrips = [...myTrips, trip({ id: 'now', stage: 'in_progress' })];
+      const during = make();
+      expect(await during.startUrl()).toBe('/home');
+      expect(during.session()?.trip.id).toBe('now');
     });
 
     it('works with no signal from what the phone has saved', async () => {
@@ -125,6 +153,20 @@ describe('SessionService', () => {
       expect(offline.session()?.trip.id).toBe('t1');
       expect(await offline.startUrl()).toBe('/home');
       expect(offline.session()?.player.name).toBe('Fritz');
+    });
+  });
+
+  describe('the current trip', () => {
+    it('is the one in progress, else the picked one, else the next, else the first', () => {
+      const past = trip({ id: 'past', bucket: 'past', stage: 'final' });
+      const next = trip({ id: 'next' });
+      const later = trip({ id: 'later', bucket: 'upcoming' });
+      const now = trip({ id: 'now', stage: 'in_progress' });
+      expect(currentTrip([past, next, later, now], 'later')?.id).toBe('now');
+      expect(currentTrip([past, next, later], 'later')?.id).toBe('later');
+      expect(currentTrip([past, next, later], 'gone')?.id).toBe('next');
+      expect(currentTrip([past], null)?.id).toBe('past');
+      expect(currentTrip([], null)).toBeNull();
     });
   });
 

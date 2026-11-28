@@ -13,6 +13,7 @@ import {
   UiChoicePills,
   UiGameCard,
   UiListRow,
+  UiSection,
   UiSectionHead,
   UiSheet,
   UiIndexSheet,
@@ -30,6 +31,7 @@ import {
   netDoubleBogey,
   nextHole,
   pressable,
+  toParText,
 } from '../scoring';
 import { TripHeader } from './trip-header';
 
@@ -64,6 +66,7 @@ export function roundToScore(rounds: RoundView[], today = localDate()): RoundVie
     UiChoicePills,
     UiGameCard,
     UiListRow,
+    UiSection,
     UiSectionHead,
     UiSheet,
     UiSkeleton,
@@ -103,75 +106,83 @@ export function roundToScore(rounds: RoundView[], today = localDate()): RoundVie
             }
           </ui-card>
         } @else if (current(); as h) {
-          <ui-card [attr.aria-label]="'Hole ' + h.hole">
-            <ui-section-head [title]="'Par ' + h.par" [note]="facts(h)" />
-            @for (p of v.result.players; track p.id) {
-              @if (editable()) {
-                <ui-stepper-row
-                  [name]="p.name"
-                  [detail]="detail(h, p)"
-                  [value]="h.strokes[p.id] ?? h.parFor[p.id]"
-                  [par]="h.strokes[p.id] === undefined ? null : h.parFor[p.id]"
-                  [max]="15"
-                  (valueChange)="enter(p.id, h.hole, $event)"
-                />
-              } @else {
-                <ui-list-row
-                  [title]="p.name"
-                  [detail]="detail(h, p)"
-                  [value]="
-                    h.strokes[p.id] === undefined
-                      ? '–'
-                      : h.strokes[p.id] + (h.pickedUp[p.id] ? ' PU' : '')
-                  "
-                />
-              }
-            }
-          </ui-card>
-
-          @if (closed(); as why) {
-            <p class="center">{{ why }}</p>
-          }
-          <div class="pair">
-            <button
-              ui-button
-              type="button"
-              variant="outline"
-              [disabled]="!previous()"
-              (click)="go(previous())"
+          <!-- The hole and its buttons, held together: one section. -->
+          <ui-section class="hole">
+            <ui-section
+              [title]="'Par ' + h.par"
+              [note]="facts(h)"
+              [attr.aria-label]="'Hole ' + h.hole"
             >
-              Back
-            </button>
-            @if (editable()) {
-              <button ui-button type="button" (click)="saveHole(h)">
-                {{ following() ? 'Save · Hole ' + following() : 'Save hole' }}
-              </button>
-            } @else {
-              <button ui-button type="button" [disabled]="!following()" (click)="go(following())">
-                Next
-              </button>
-            }
-          </div>
-          <div class="pair">
-            <button ui-button type="button" variant="text" (click)="picking.set(true)">
-              All holes
-            </button>
-            @if (editable() && pickupOn()) {
-              <button ui-button type="button" variant="text" (click)="pickingUp.set(true)">
-                Pick up
-              </button>
-            }
-          </div>
+              <ui-card>
+                @for (p of v.result.players; track p.id) {
+                  @if (editable()) {
+                    <ui-stepper-row
+                      [name]="p.name"
+                      [detail]="detail(h, p)"
+                      [value]="h.strokes[p.id] ?? h.parFor[p.id]"
+                      [par]="h.strokes[p.id] === undefined ? null : h.parFor[p.id]"
+                      [max]="15"
+                      (valueChange)="enter(p.id, h.hole, $event)"
+                    />
+                  } @else {
+                    <ui-list-row
+                      [title]="p.name"
+                      [detail]="detail(h, p)"
+                      [value]="
+                        h.strokes[p.id] === undefined
+                          ? '–'
+                          : h.strokes[p.id] + (h.pickedUp[p.id] ? ' PU' : '')
+                      "
+                    />
+                  }
+                }
+              </ui-card>
+            </ui-section>
 
-          <!-- Below the buttons, so a bet changing or Press appearing never moves them. -->
-          @if (bets(); as line) {
-            <p class="center bets">{{ line }}</p>
-          }
-          @if (editable() && presses().length) {
-            <button ui-button type="button" variant="outline" (click)="pressing.set(true)">
-              Press
-            </button>
-          }
+            @if (closed(); as why) {
+              <p class="center">{{ why }}</p>
+            }
+            <div class="pair">
+              <button
+                ui-button
+                type="button"
+                variant="outline"
+                [disabled]="!previous()"
+                (click)="go(previous())"
+              >
+                Back
+              </button>
+              @if (editable()) {
+                <button ui-button type="button" (click)="saveHole(h)">
+                  {{ following() ? 'Save · Hole ' + following() : 'Save hole' }}
+                </button>
+              } @else {
+                <button ui-button type="button" [disabled]="!following()" (click)="go(following())">
+                  Next
+                </button>
+              }
+            </div>
+            <div class="pair">
+              <button ui-button type="button" variant="text" (click)="picking.set(true)">
+                All holes
+              </button>
+              @if (editable() && pickupOn()) {
+                <button ui-button type="button" variant="text" (click)="pickingUp.set(true)">
+                  Pick up
+                </button>
+              }
+            </div>
+
+            <!-- Below the buttons, so a bet changing or Press appearing never moves them. -->
+            @if (bets(); as line) {
+              <p class="center bets">{{ line }}</p>
+            }
+            @if (editable() && presses().length) {
+              <button ui-button type="button" variant="outline" (click)="pressing.set(true)">
+                Press
+              </button>
+            }
+          </ui-section>
 
           @for (game of gameRows(h); track game.title) {
             <ui-game-card [title]="game.title" [note]="'Hole ' + h.hole" [rows]="game.rows" />
@@ -180,10 +191,7 @@ export function roundToScore(rounds: RoundView[], today = localDate()): RoundVie
         @for (game of matches(); track game.title) {
           <ui-game-card [title]="game.title" [note]="game.note" [rows]="game.rows" />
         }
-        @for (game of totals(); track game.title) {
-          <ui-game-card [title]="game.title" [note]="game.note" [rows]="game.rows" />
-        }
-        <ui-game-card title="Strokes" [note]="'Thru ' + thru()" [rows]="strokeTotals()" />
+        <ui-game-card [title]="summaryTitle()" [note]="'Thru ' + thru()" [rows]="summary()" />
 
         <ui-sheet [(open)]="picking" label="Holes">
           <ui-choice-pills
@@ -242,6 +250,9 @@ export function roundToScore(rounds: RoundView[], today = localDate()): RoundVie
   styles: `
     .content {
       position: relative;
+    }
+    .hole {
+      gap: var(--s3);
     }
     .waiting {
       position: absolute;
@@ -386,36 +397,29 @@ export class Score {
     }));
   });
 
-  /** Out / In / Total for each points game: the eyeball check that every nine is 81. */
-  protected readonly totals = computed(() =>
-    (this.view()?.result.games ?? [])
-      .filter((game) => !game.bets)
-      .map((game) => {
-        const players = this.view()!.result.players;
-        const sum = (side: Record<string, number>) => players.reduce((n, p) => n + side[p.id], 0);
-        return {
-          title: `${formatName(game.key)} · points`,
-          note: `${game.holesCounted} ${game.holesCounted === 1 ? 'hole' : 'holes'}`,
-          rows: [
-            ...players.map((p) => ({
-              label: p.name,
-              value: `Out ${game.out[p.id]} · In ${game.in[p.id]} · Total ${game.total[p.id]}`,
-            })),
-            {
-              label: 'All',
-              value: `Out ${sum(game.out)} · In ${sum(game.in)} · Total ${sum(game.total)}`,
-            },
-          ] as GameRow[],
-        };
-      }),
+  /** The points games on this round (the 9-point game), as opposed to match games. */
+  private readonly pointsGames = computed(() =>
+    (this.view()?.result.games ?? []).filter((game) => !game.bets),
   );
 
-  protected readonly strokeTotals = computed<GameRow[]>(() =>
-    (this.view()?.result.players ?? []).map((p) => ({
+  /** "9-point game" over the summary when that game is on, else "Strokes". */
+  protected readonly summaryTitle = computed(() => {
+    const game = this.pointsGames()[0];
+    return game ? formatName(game.key) : 'Strokes';
+  });
+
+  /** One line per player: "38 pts · 84 · +12" (points, gross, to par); "84 · +12" with no points game. */
+  protected readonly summary = computed<GameRow[]>(() => {
+    const games = this.pointsGames();
+    return (this.view()?.result.players ?? []).map((p) => ({
       label: p.name,
-      value: p.thru ? `Gross ${p.gross} · Net ${p.net ?? '–'}` : '–',
-    })),
-  );
+      value: p.thru
+        ? [...games.map((g) => `${g.total[p.id] ?? 0} pts`), `${p.gross}`, toParText(p.toPar)].join(
+            ' · ',
+          )
+        : '–',
+    }));
+  });
 
   constructor() {
     // Open on the next unscored hole, once per round; after that the buttons decide.

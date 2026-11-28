@@ -6,6 +6,8 @@ const PATHS = {
   card: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3',
   board: 'M4 20V10h5v10M9 20V4h6v16M15 20v-7h5v7M2 20h20',
   trip: 'M3 8h18v12H3zM9 8V5h6v3',
+  person: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-7 8-7s8 3 8 7',
+  pencil: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4',
   overview: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   flag: 'M6 21V4M6 4l11 3.5L6 11',
   people:

@@ -12,7 +12,7 @@ import { Shell } from './player/shell';
 import { TripHome } from './player/trip-home';
 import { TripPage } from './player/trip-page';
 import { Watch } from './player/watch';
-import { You } from './player/you';
+import { Profile } from './player/profile';
 
 /** Signed in, or off to Sign in. */
 export const signedIn: CanActivateFn = async () => {
@@ -46,19 +46,25 @@ const manager: CanActivateFn = () => {
   return sessions.canManage() ? true : inject(Router).parseUrl('/trip');
 };
 
-/** The trip screens need a trip to be open. */
+/** The trip screens follow the current trip. */
 const inTrip: CanActivateFn = async () => {
   const auth = inject(AuthService);
   const sessions = inject(SessionService);
   const router = inject(Router);
   await auth.ready();
   if (!auth.me()) return router.parseUrl('/login');
-  return sessions.session() ? true : router.parseUrl('/you');
+  if (sessions.session()) return true;
+  // No trip open: open the current one (none at all: Profile alone).
+  return (await sessions.openCurrent()) ? true : router.parseUrl('/profile');
 };
 
 export const routes: Routes = [
   // The old organizer area: everything it had now lives in the trip's own screens.
-  { path: 'admin', children: [{ path: '**', redirectTo: '/you' }] },
+  { path: 'admin', children: [{ path: '**', redirectTo: '/profile' }] },
+  // "You" is Profile now.
+  { path: 'you', pathMatch: 'full', redirectTo: 'profile' },
+  { path: 'you/new-trip', redirectTo: 'profile/new-trip' },
+  { path: 'you/creators', redirectTo: 'profile/creators' },
   // Trip creators: the course library, and starting a trip. The app admin: who may create trips.
   {
     path: 'courses',
@@ -66,13 +72,13 @@ export const routes: Routes = [
     loadChildren: () => import('./admin/routes').then((m) => m.COURSE_ROUTES),
   },
   {
-    path: 'you/new-trip',
+    path: 'profile/new-trip',
     canActivate: [creatorOnly],
     loadComponent: () => import('./admin/trip-details').then((m) => m.TripDetails),
     title: 'Teed · New trip',
   },
   {
-    path: 'you/creators',
+    path: 'profile/creators',
     canActivate: [adminOnly],
     loadComponent: () => import('./admin/creators').then((m) => m.Creators),
     title: 'Teed · Trip creators',
@@ -88,62 +94,69 @@ export const routes: Routes = [
   { path: 'invite/:token', component: Invite, title: 'Teed' },
   { path: 'watch/:token', component: Watch, title: 'Teed' },
   { path: 'watch/:token/board', component: Watch, data: { tab: 'board' }, title: 'Teed' },
-  { path: 'you', component: You, canActivate: [signedIn], title: 'Teed' },
   { path: 'install', component: InstallStep, canActivate: [inTrip], title: 'Teed' },
   { path: '', pathMatch: 'full', canActivate: [start], children: [] },
+  // The five tabs. Profile needs no trip; the other four follow the current trip.
   {
     path: '',
     component: Shell,
-    canActivate: [inTrip],
+    canActivate: [signedIn],
     children: [
-      { path: 'home', component: TripHome, title: 'Teed · Home' },
-      { path: 'score', component: Score, title: 'Teed · Scorecard' },
-      { path: 'board', component: Board, title: 'Teed · Board' },
+      { path: 'profile', component: Profile, title: 'Teed · Profile' },
       {
-        path: 'trip',
-        component: TripPage,
+        path: '',
+        canActivate: [inTrip],
         children: [
-          { path: '', pathMatch: 'full', redirectTo: 'itinerary' },
+          { path: 'home', component: TripHome, title: 'Teed · Home' },
+          { path: 'score', component: Score, title: 'Teed · Scorecard' },
+          { path: 'board', component: Board, title: 'Teed · Board' },
           {
-            path: 'itinerary',
-            loadComponent: () => import('./player/trip-itinerary').then((m) => m.TripItinerary),
-            title: 'Teed · Itinerary',
+            path: 'trip',
+            component: TripPage,
+            children: [
+              { path: '', pathMatch: 'full', redirectTo: 'itinerary' },
+              {
+                path: 'itinerary',
+                loadComponent: () => import('./player/trip-itinerary').then((m) => m.TripItinerary),
+                title: 'Teed · Itinerary',
+              },
+              {
+                path: 'courses',
+                loadComponent: () => import('./player/trip-courses').then((m) => m.TripCourses),
+                title: 'Teed · Courses',
+              },
+              {
+                path: 'people',
+                loadComponent: () => import('./player/trip-people').then((m) => m.TripPeople),
+                title: 'Teed · People',
+              },
+              {
+                path: 'info',
+                loadComponent: () => import('./player/trip-info').then((m) => m.TripInfo),
+                title: 'Teed · Info',
+              },
+            ],
           },
           {
-            path: 'courses',
-            loadComponent: () => import('./player/trip-courses').then((m) => m.TripCourses),
-            title: 'Teed · Courses',
+            path: 'trip/rounds/new',
+            loadComponent: () => import('./player/round-page').then((m) => m.RoundPage),
+            canActivate: [manager],
+            title: 'Teed · Add round',
           },
           {
-            path: 'people',
-            loadComponent: () => import('./player/trip-people').then((m) => m.TripPeople),
-            title: 'Teed · People',
+            path: 'trip/rounds/:roundId',
+            loadComponent: () => import('./player/round-page').then((m) => m.RoundPage),
+            title: 'Teed · Round',
           },
           {
-            path: 'info',
-            loadComponent: () => import('./player/trip-info').then((m) => m.TripInfo),
-            title: 'Teed · Info',
+            path: 'trip/suggestions',
+            loadComponent: () => import('./player/suggestions').then((m) => m.Suggestions),
+            canActivate: [manager],
+            title: 'Teed · Suggested changes',
           },
+          { path: 'rounds/:roundId', redirectTo: 'trip/rounds/:roundId' },
         ],
       },
-      {
-        path: 'trip/rounds/new',
-        loadComponent: () => import('./player/round-page').then((m) => m.RoundPage),
-        canActivate: [manager],
-        title: 'Teed · Add round',
-      },
-      {
-        path: 'trip/rounds/:roundId',
-        loadComponent: () => import('./player/round-page').then((m) => m.RoundPage),
-        title: 'Teed · Round',
-      },
-      {
-        path: 'trip/suggestions',
-        loadComponent: () => import('./player/suggestions').then((m) => m.Suggestions),
-        canActivate: [manager],
-        title: 'Teed · Suggested changes',
-      },
-      { path: 'rounds/:roundId', redirectTo: 'trip/rounds/:roundId' },
     ],
   },
   { path: '**', redirectTo: '' },

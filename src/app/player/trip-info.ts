@@ -19,11 +19,11 @@ import {
   UiCard,
   UiCheckbox,
   UiConfirmSheet,
-  UiEditPill,
   UiField,
   UiListRow,
   UiPaidStatus,
-  UiSectionHead,
+  UiSection,
+  UiSheet,
   UiSegmented,
   UiSkeleton,
   UiSwitch,
@@ -40,11 +40,20 @@ interface Stay {
 }
 
 /**
- * Trip › Info: the stay, buy-ins and house rules, for everyone. Organizers get Edit beside
- * "Trip details": the trip's name and dates, the stay, the buy-in with a paid box per player, the
- * house rules and "Spectators see winnings"; the organizer (and the app admin) also gets Delete
- * trip. The stay is kept as the itinerary's lodging item.
+ * Trip › Info: the trip's name and dates, the stay, buy-ins and house rules, for everyone.
+ * There is no edit mode: for organizers each section's heading carries a chevron, and tapping it
+ * opens that section's sheet (name and dates; the stay; the buy-in with a paid box per player;
+ * the house rules and "Spectators see winnings"). The organizer (and the app admin) also gets
+ * Delete trip. The stay is kept as the itinerary's lodging item.
  */
+type Section = 'details' | 'stay' | 'buyins' | 'rules';
+const SECTION_TITLES: Record<Section, string> = {
+  details: 'Trip details',
+  stay: 'Stay',
+  buyins: 'Buy-ins',
+  rules: 'House rules',
+};
+
 @Component({
   selector: 'app-trip-info',
   imports: [
@@ -52,11 +61,11 @@ interface Stay {
     UiCard,
     UiCheckbox,
     UiConfirmSheet,
-    UiEditPill,
     UiField,
     UiListRow,
     UiPaidStatus,
-    UiSectionHead,
+    UiSection,
+    UiSheet,
     UiSegmented,
     UiSkeleton,
     UiSwitch,
@@ -66,203 +75,20 @@ interface Stay {
       <p class="error-text" role="alert">{{ text }}</p>
     }
     @if (trip(); as t) {
-      @if (editing()) {
-        <ui-card pad aria-label="Trip details">
-          <ui-section-head title="Trip details">
-            <button ui-edit-pill action editing [disabled]="busy()" (click)="save()"></button>
-          </ui-section-head>
-          <ui-field label="Trip name">
-            <input
-              name="name"
-              autocomplete="off"
-              [value]="f().name"
-              (input)="set('name', text($event))"
-            />
-          </ui-field>
-          <div class="pair">
-            <ui-field label="Starts">
-              <input
-                name="start"
-                type="date"
-                [value]="f().start_date"
-                (change)="setStart(text($event))"
-              />
-            </ui-field>
-            <ui-field label="Ends">
-              <input
-                name="end"
-                type="date"
-                [min]="f().start_date"
-                [value]="f().end_date"
-                (change)="set('end_date', text($event))"
-              />
-            </ui-field>
-          </div>
-        </ui-card>
-
-        <ui-card pad aria-label="Stay">
-          <ui-section-head title="Stay" />
-          <ui-field label="Name">
-            <input
-              name="stay"
-              autocomplete="off"
-              [value]="stay().name"
-              (input)="setStay('name', text($event))"
-            />
-          </ui-field>
-          <ui-field label="Address">
-            <input
-              name="address"
-              autocomplete="off"
-              [value]="stay().address"
-              (input)="setStay('address', text($event))"
-            />
-          </ui-field>
-          <div class="pair">
-            <ui-field label="Check in">
-              <input
-                type="date"
-                name="in-day"
-                [value]="stay().checkInDay"
-                (change)="setStay('checkInDay', text($event))"
-              />
-            </ui-field>
-            <ui-field label="Time">
-              <input
-                type="time"
-                name="in-time"
-                [value]="stay().checkInTime"
-                (change)="setStay('checkInTime', text($event))"
-              />
-            </ui-field>
-          </div>
-          <div class="pair">
-            <ui-field label="Check out">
-              <input
-                type="date"
-                name="out-day"
-                [value]="stay().checkOutDay"
-                (change)="setStay('checkOutDay', text($event))"
-              />
-            </ui-field>
-            <ui-field label="Time">
-              <input
-                type="time"
-                name="out-time"
-                [value]="stay().checkOutTime"
-                (change)="setStay('checkOutTime', text($event))"
-              />
-            </ui-field>
-          </div>
-          <ui-field label="Listing">
-            <input
-              name="url"
-              type="url"
-              inputmode="url"
-              autocomplete="off"
-              placeholder="https://"
-              [value]="stay().url"
-              (input)="setStay('url', text($event))"
-            />
-          </ui-field>
-        </ui-card>
-
-        <ui-card aria-label="Buy-ins">
-          <ui-section-head title="Buy-ins" />
-          <div class="inset">
-            <ui-field label="Buy-in, each ($)">
-              <input
-                name="buy-in"
-                inputmode="decimal"
-                autocomplete="off"
-                placeholder="120"
-                [value]="buyIn()"
-                (input)="buyIn.set(text($event))"
-              />
-            </ui-field>
-          </div>
-          @for (p of players(); track p.id) {
-            <label ui-list-row [title]="p.name">
-              <ui-checkbox
-                [label]="p.name + ' paid'"
-                [checked]="paid()[p.id] ?? false"
-                (checkedChange)="setPaid(p.id, $event)"
-              />
-            </label>
-          }
-        </ui-card>
-
-        <ui-card aria-label="House rules">
-          <ui-section-head title="House rules" />
-          <div class="inset">
-            <ui-field label="Handicap allowance (%)">
-              <input
-                name="allowance"
-                type="number"
-                inputmode="numeric"
-                min="1"
-                max="100"
-                [value]="percent()"
-                (input)="percent.set(text($event))"
-              />
-            </ui-field>
-          </div>
-          <label ui-list-row title="Strokes off the low man">
-            <ui-switch
-              [checked]="f().strokes_off_low"
-              (checkedChange)="set('strokes_off_low', $event)"
-            />
-          </label>
-          <label ui-list-row title="Pick up at net double bogey">
-            <ui-switch
-              [checked]="f().pickup_net_double"
-              (checkedChange)="set('pickup_net_double', $event)"
-            />
-          </label>
-          <label ui-list-row title="Spectators see winnings">
-            <ui-switch
-              [checked]="f().spectators_see_money"
-              (checkedChange)="set('spectators_see_money', $event)"
-            />
-          </label>
-        </ui-card>
-
-        @if (formError(); as text) {
-          <p class="error-text" role="alert">{{ text }}</p>
-        }
-        @if (owner()) {
-          <button
-            ui-button
-            type="button"
-            variant="text"
-            class="center"
-            tone="danger"
-            (click)="deleting.set(true)"
-          >
-            Delete trip
-          </button>
-        }
-        <ui-confirm-sheet
-          [(open)]="deleting"
-          [title]="'Delete ' + t.name + '?'"
-          [line]="deleteLine()"
-          action="Delete trip"
-          [busy]="busy()"
-          (confirmed)="deleteTrip()"
-        />
-      } @else {
-        <ui-card aria-label="Trip details">
-          <ui-section-head title="Trip details">
-            @if (canEdit()) {
-              <button ui-edit-pill action (click)="startEdit()"></button>
-            }
-          </ui-section-head>
+      <ui-section
+        title="Trip details"
+        aria-label="Trip details"
+        [editable]="canEdit()"
+        (opened)="open('details')"
+      >
+        <ui-card>
           <ui-list-row [title]="t.name" [detail]="dates(t)" />
         </ui-card>
+      </ui-section>
 
-        @if (lodging(); as l) {
-          <ui-card aria-label="Stay">
-            <ui-section-head title="Stay" />
+      @if (lodging(); as l) {
+        <ui-section title="Stay" aria-label="Stay" [editable]="canEdit()" (opened)="open('stay')">
+          <ui-card>
             <ui-list-row [title]="l.title" [detail]="str(l.details['address'])" />
             <ui-list-row title="Check in" [value]="checkIn(l)" />
             @if (checkOut(l); as out) {
@@ -289,42 +115,269 @@ interface Stay {
               ></a>
             }
           </ui-card>
-        }
+        </ui-section>
+      } @else if (canEdit()) {
+        <ui-section title="Stay" aria-label="Stay">
+          <ui-card>
+            <button
+              ui-list-row
+              type="button"
+              icon="plus"
+              title="Add the stay"
+              (click)="open('stay')"
+            ></button>
+          </ui-card>
+        </ui-section>
+      }
 
-        @if (t.buy_in_amount) {
-          <ui-card aria-label="Buy-ins">
-            <ui-section-head
-              [title]="'Buy-ins · $' + t.buy_in_amount + ' each'"
-              [note]="paidCount()"
-            />
-            @for (p of players(); track p.id) {
-              <ui-list-row [title]="p.name">
-                <ui-paid-status [paid]="p.buy_in_paid" />
-              </ui-list-row>
+      @if (t.buy_in_amount || canEdit()) {
+        <ui-section
+          [title]="t.buy_in_amount ? 'Buy-ins · $' + t.buy_in_amount + ' each' : 'Buy-ins'"
+          [note]="t.buy_in_amount ? paidCount() : undefined"
+          aria-label="Buy-ins"
+          [editable]="canEdit()"
+          (opened)="open('buyins')"
+        >
+          <ui-card>
+            @if (t.buy_in_amount) {
+              @for (p of players(); track p.id) {
+                <ui-list-row [title]="p.name">
+                  <ui-paid-status [paid]="p.buy_in_paid" />
+                </ui-list-row>
+              }
+            } @else {
+              <button
+                ui-list-row
+                type="button"
+                icon="plus"
+                title="Add a buy-in"
+                (click)="open('buyins')"
+              ></button>
             }
           </ui-card>
-        }
+        </ui-section>
+      }
 
-        <ui-card aria-label="House rules">
-          <ui-section-head title="House rules" />
+      <ui-section
+        title="House rules"
+        aria-label="House rules"
+        [editable]="canEdit()"
+        (opened)="open('rules')"
+      >
+        <ui-card>
           <ui-list-row title="Handicap allowance" [value]="allowance(t)" />
           <ui-list-row title="Strokes off the low man" [value]="t.strokes_off_low ? 'On' : 'Off'" />
           <ui-list-row
             title="Pick up at"
             [value]="t.pickup_net_double ? 'Net double bogey' : 'Hole out'"
           />
+          @if (canEdit()) {
+            <ui-list-row
+              title="Spectators see winnings"
+              [value]="t.spectators_see_money ? 'On' : 'Off'"
+            />
+          }
         </ui-card>
+      </ui-section>
 
-        <ui-card pad aria-label="Appearance">
-          <ui-section-head title="Appearance" />
-          <ui-segmented
-            label="Appearance"
-            [options]="themes"
-            [value]="theme.choice()"
-            (valueChange)="theme.set($event ?? 'auto')"
-          />
-        </ui-card>
+      <ui-section title="Appearance" aria-label="Appearance">
+        <ui-segmented
+          label="Appearance"
+          [options]="themes"
+          [value]="theme.choice()"
+          (valueChange)="theme.set($event ?? 'auto')"
+        />
+      </ui-section>
+
+      @if (owner()) {
+        <button
+          ui-button
+          type="button"
+          variant="text"
+          class="center"
+          tone="danger"
+          (click)="deleting.set(true)"
+        >
+          Delete trip
+        </button>
       }
+
+      <ui-sheet
+        [open]="!!section()"
+        (openChange)="!$event && section.set(null)"
+        [label]="sheetTitle()"
+      >
+        <form class="stack" (submit)="$event.preventDefault(); save()" novalidate>
+          <h2>{{ sheetTitle() }}</h2>
+          @switch (section()) {
+            @case ('details') {
+              <ui-field label="Trip name">
+                <input
+                  name="name"
+                  autocomplete="off"
+                  [value]="f().name"
+                  (input)="set('name', text($event))"
+                />
+              </ui-field>
+              <div class="pair">
+                <ui-field label="Starts">
+                  <input
+                    name="start"
+                    type="date"
+                    [value]="f().start_date"
+                    (change)="setStart(text($event))"
+                  />
+                </ui-field>
+                <ui-field label="Ends">
+                  <input
+                    name="end"
+                    type="date"
+                    [min]="f().start_date"
+                    [value]="f().end_date"
+                    (change)="set('end_date', text($event))"
+                  />
+                </ui-field>
+              </div>
+            }
+            @case ('stay') {
+              <ui-field label="Name">
+                <input
+                  name="stay"
+                  autocomplete="off"
+                  [value]="stay().name"
+                  (input)="setStay('name', text($event))"
+                />
+              </ui-field>
+              <ui-field label="Address">
+                <input
+                  name="address"
+                  autocomplete="off"
+                  [value]="stay().address"
+                  (input)="setStay('address', text($event))"
+                />
+              </ui-field>
+              <div class="pair">
+                <ui-field label="Check in">
+                  <input
+                    type="date"
+                    name="in-day"
+                    [value]="stay().checkInDay"
+                    (change)="setStay('checkInDay', text($event))"
+                  />
+                </ui-field>
+                <ui-field label="Time">
+                  <input
+                    type="time"
+                    name="in-time"
+                    [value]="stay().checkInTime"
+                    (change)="setStay('checkInTime', text($event))"
+                  />
+                </ui-field>
+              </div>
+              <div class="pair">
+                <ui-field label="Check out">
+                  <input
+                    type="date"
+                    name="out-day"
+                    [value]="stay().checkOutDay"
+                    (change)="setStay('checkOutDay', text($event))"
+                  />
+                </ui-field>
+                <ui-field label="Time">
+                  <input
+                    type="time"
+                    name="out-time"
+                    [value]="stay().checkOutTime"
+                    (change)="setStay('checkOutTime', text($event))"
+                  />
+                </ui-field>
+              </div>
+              <ui-field label="Listing">
+                <input
+                  name="url"
+                  type="url"
+                  inputmode="url"
+                  autocomplete="off"
+                  placeholder="https://"
+                  [value]="stay().url"
+                  (input)="setStay('url', text($event))"
+                />
+              </ui-field>
+            }
+            @case ('buyins') {
+              <ui-field label="Buy-in, each ($)">
+                <input
+                  name="buy-in"
+                  inputmode="decimal"
+                  autocomplete="off"
+                  placeholder="120"
+                  [value]="buyIn()"
+                  (input)="buyIn.set(text($event))"
+                />
+              </ui-field>
+              <ui-card>
+                @for (p of players(); track p.id) {
+                  <label ui-list-row [title]="p.name">
+                    <ui-checkbox
+                      [label]="p.name + ' paid'"
+                      [checked]="paid()[p.id] ?? false"
+                      (checkedChange)="setPaid(p.id, $event)"
+                    />
+                  </label>
+                }
+              </ui-card>
+            }
+            @case ('rules') {
+              <ui-field label="Handicap allowance (%)">
+                <input
+                  name="allowance"
+                  type="number"
+                  inputmode="numeric"
+                  min="1"
+                  max="100"
+                  [value]="percent()"
+                  (input)="percent.set(text($event))"
+                />
+              </ui-field>
+              <ui-card>
+                <label ui-list-row title="Strokes off the low man">
+                  <ui-switch
+                    [checked]="f().strokes_off_low"
+                    (checkedChange)="set('strokes_off_low', $event)"
+                  />
+                </label>
+                <label ui-list-row title="Pick up at net double bogey">
+                  <ui-switch
+                    [checked]="f().pickup_net_double"
+                    (checkedChange)="set('pickup_net_double', $event)"
+                  />
+                </label>
+                <label ui-list-row title="Spectators see winnings">
+                  <ui-switch
+                    [checked]="f().spectators_see_money"
+                    (checkedChange)="set('spectators_see_money', $event)"
+                  />
+                </label>
+              </ui-card>
+            }
+          }
+          @if (formError(); as text) {
+            <p class="error-text" role="alert">{{ text }}</p>
+          }
+          <button ui-button type="submit" [busy]="busy()">
+            {{ busy() ? 'Saving…' : 'Save' }}
+          </button>
+        </form>
+      </ui-sheet>
+
+      <ui-confirm-sheet
+        [(open)]="deleting"
+        [title]="'Delete ' + t.name + '?'"
+        [line]="deleteLine()"
+        action="Delete trip"
+        [busy]="busy()"
+        (confirmed)="deleteTrip()"
+      />
     } @else if (!error()) {
       <ui-skeleton shape="block" height="230px" />
     }
@@ -352,8 +405,9 @@ export class TripInfo {
   );
   protected readonly error = signal<string | null>(null);
 
-  // Edit mode.
-  protected readonly editing = signal(false);
+  // The section sheet that is open.
+  protected readonly section = signal<Section | null>(null);
+  protected readonly sheetTitle = computed(() => SECTION_TITLES[this.section() ?? 'details']);
   protected readonly busy = signal(false);
   protected readonly formError = signal<string | null>(null);
   protected readonly deleting = signal(false);
@@ -429,9 +483,15 @@ export class TripInfo {
     return `Scores, results, itinerary and photos go away for all ${n} ${n === 1 ? 'player' : 'players'}. This can't be undone.`;
   }
 
-  // ── Edit mode ──────────────────────────────────────────────────────────────
+  // ── A section's sheet ──────────────────────────────────────────────────────
 
-  protected startEdit(): void {
+  /** Opens a section's sheet with what is saved now. */
+  protected open(section: Section): void {
+    this.startEdit();
+    this.section.set(section);
+  }
+
+  private startEdit(): void {
     const t = this.trip();
     if (!t) return;
     const { id: _id, status: _status, ...fields } = t;
@@ -450,7 +510,6 @@ export class TripInfo {
       url: this.str(l?.details['url']),
     });
     this.formError.set(null);
-    this.editing.set(true);
   }
 
   protected set<K extends keyof TripFields>(key: K, value: TripFields[K]): void {
@@ -472,7 +531,7 @@ export class TripInfo {
     this.paid.update((p) => ({ ...p, [id]: paid }));
   }
 
-  /** Done: saves the trip, the stay and who has paid, then shows them. */
+  /** Save: the trip, the stay and who has paid, then shows them. */
   protected async save(): Promise<void> {
     const t = this.trip();
     if (!t || this.busy()) return;
@@ -500,7 +559,7 @@ export class TripInfo {
         if ((this.paid()[p.id] ?? false) !== p.buy_in_paid)
           await this.data.setPaid(p.id, !p.buy_in_paid);
       await this.load(t.id);
-      this.editing.set(false);
+      this.section.set(null);
     } catch (e) {
       this.formError.set(e instanceof AdminError ? e.message : "Couldn't save the trip.");
     } finally {
@@ -541,7 +600,7 @@ export class TripInfo {
       this.deleting.set(false);
       this.sessions.leave();
       await this.sessions.loadTrips();
-      await this.router.navigateByUrl('/you');
+      await this.router.navigateByUrl('/profile');
     } catch (e) {
       this.deleting.set(false);
       this.formError.set(e instanceof AdminError ? e.message : "Couldn't delete the trip.");
