@@ -373,6 +373,10 @@ Target: M1–M6 by Jan 1, 2027; test round Jan 2–3; invites out by Jan 6; trip
   Scorecard at the next unscored hole when you are in a round dated today that isn't final (from 30 minutes
   before its tee time, or once a score is in), or to the Board once your card is complete. A link straight to
   another page is left alone, and nobody is moved while using the app.
+- **No flashing numbers.** Quick taps on a cell send one write, the last, once the taps stop for 300 ms (the
+  number shows and is saved on the phone at once). A confirmed score goes into the loaded round before it leaves
+  the queue, and for 5 seconds after, an older Realtime echo or a reload that started earlier cannot replace it;
+  if the server did say something else, the rounds are read again when the hold ends.
 - **Saves are silent.** The scorecard only says "2 scores waiting for signal" once a score has waited more
   than five seconds, in a spot over the top of the page that moves nothing.
 - **Nassau** (two players, individual, net match play): `round_formats` row `nassau` with

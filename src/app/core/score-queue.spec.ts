@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { ScoreQueue } from './score-queue';
+import { SCORE_IDLE_MS, ScoreQueue } from './score-queue';
 import { SUPABASE } from './supabase';
 
 type Answer = { error: null | { message: string }; status: number } | 'offline';
@@ -8,7 +8,8 @@ describe('ScoreQueue', () => {
   let answers: Answer[];
   let upsert: ReturnType<typeof vi.fn>;
 
-  function make(): ScoreQueue {
+  /** `idleMs` 0: a score is sent at once, as most of these tests want. */
+  function make(idleMs = 0): ScoreQueue {
     upsert = vi.fn(async (_rows: unknown[], _options: unknown) => {
       const answer = answers.length > 1 ? answers.shift()! : answers[0];
       if (answer === 'offline') throw new TypeError('Failed to fetch');
@@ -16,7 +17,10 @@ describe('ScoreQueue', () => {
     });
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
-      providers: [{ provide: SUPABASE, useValue: { from: () => ({ upsert }) } }],
+      providers: [
+        { provide: SUPABASE, useValue: { from: () => ({ upsert }) } },
+        { provide: SCORE_IDLE_MS, useValue: idleMs },
+      ],
     });
     return TestBed.inject(ScoreQueue);
   }
@@ -179,6 +183,70 @@ describe('ScoreQueue', () => {
       { round_id: 'r1', player_id: 'dad', hole: 7, strokes: 6, picked_up: false },
     ]);
     expect(queue.count()).toBe(0);
+  });
+
+  describe('quick taps', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('5 → 6 → 7 on one cell is one write, the last, once the taps stop', async () => {
+      vi.useFakeTimers();
+      const queue = make(300);
+      queue.put('r1', 'dad', 7, 5);
+      await vi.advanceTimersByTimeAsync(100);
+      queue.put('r1', 'dad', 7, 6);
+      await vi.advanceTimersByTimeAsync(100);
+      queue.put('r1', 'dad', 7, 7);
+      // On the phone at once, whatever the wait.
+      expect(queue.pending().map((p) => p.strokes)).toEqual([7]);
+      await vi.advanceTimersByTimeAsync(299);
+      expect(upsert).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2);
+      expect(upsert).toHaveBeenCalledTimes(1);
+      expect(sent()).toEqual([
+        { round_id: 'r1', player_id: 'dad', hole: 7, strokes: 7, picked_up: false },
+      ]);
+      expect(queue.count()).toBe(0);
+    });
+
+    it('"Save hole" for the whole group is one write too', async () => {
+      vi.useFakeTimers();
+      const queue = make(300);
+      queue.put('r1', 'me', 7, 4);
+      queue.put('r1', 'dad', 7, 4);
+      queue.put('r1', 'bro', 7, 4);
+      await vi.advanceTimersByTimeAsync(310);
+      expect(upsert).toHaveBeenCalledTimes(1);
+      expect(sent().map((row) => row['player_id'])).toEqual(['me', 'dad', 'bro']);
+    });
+
+    it('a tap while the last value is being sent waits its turn, then goes', async () => {
+      vi.useFakeTimers();
+      let release!: () => void;
+      const queue = make(300);
+      upsert.mockImplementationOnce(
+        () => new Promise((resolve) => (release = () => resolve({ error: null, status: 201 }))),
+      );
+      queue.put('r1', 'dad', 7, 5);
+      await vi.advanceTimersByTimeAsync(301);
+      queue.put('r1', 'dad', 7, 6);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(upsert).toHaveBeenCalledTimes(1);
+      release();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(upsert).toHaveBeenCalledTimes(2);
+      expect(sent(1)[0]['strokes']).toBe(6);
+      expect(queue.count()).toBe(0);
+    });
+
+    it('leaving the app sends what is waiting without waiting out the taps', async () => {
+      const queue = make(300);
+      queue.put('r1', 'dad', 7, 5);
+      expect(upsert).not.toHaveBeenCalled();
+      document.dispatchEvent(new Event('visibilitychange'));
+      await settle();
+      expect(upsert).toHaveBeenCalledTimes(1);
+      expect(queue.count()).toBe(0);
+    });
   });
 
   describe('slow', () => {
