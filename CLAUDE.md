@@ -20,12 +20,12 @@ hole by hole, and follow live leaderboards; an organizer sets up trips, rounds, 
 ```
 src/                      Angular app
   app/auth/               the sign-in form: email, then the 6-digit code
-  app/player/             sign in, invite, You, the trip shell and its screens: Home, scorecard, board, Trip overview
+  app/player/             sign in, invite, Profile, the tabbed shell and its screens: Home, scorecard, board, Trip details
                           (itinerary, courses, people, info), a round's page (setup, edited in place), suggested changes,
                           spectator link
   app/admin/              the data layer for running trips (data.ts), New trip, Trip creators, the course library
   app/scoring/            pure TypeScript scoring engine: handicaps, strokes, net stroke play, the 9-point game, Nassau, settle-up (no Angular imports)
-  app/core/               supabase client, auth (who is signed in), session (which trip is open), rounds (live rounds and results), score queue, launch (landing on your hole), theme
+  app/core/               supabase client, auth (who is signed in), session (the current trip), rounds (live rounds and results), score queue, launch (landing on your hole), the hole-by-hole card, screen transitions, theme
   app/core/ui/            the design system: every card, button, row, tab bar and sheet (ui-*)
   app/dev/                /dev/ui, every component in every state, light beside dark (not linked anywhere)
   styles/tokens.scss      Theme "Tour" tokens: colors (light and dark), shape, spacing
@@ -76,9 +76,17 @@ docs/                     notes; wireframes live at the link above
 - **"Live" means a round in play:** at least one score in and not final. Only then the red dot and "Live".
   Trips are Draft, Upcoming, In progress or Final; the organizer "publishes" a trip.
 - **Sheets:** every bottom sheet is `ui-sheet` (drag to dismiss, background locked). No one-off drawers.
-- **One app for everyone.** No organizer mode: organizer powers appear in place on the shared screens, gated by
-  role. Edit sits beside the title of what it edits (`button[ui-edit-pill]`), only where there is something to
-  edit; it becomes a filled Done in the same spot. Things that can't be undone ask in `ui-confirm-sheet`.
+- **One app for everyone.** No organizer mode and no edit mode: organizer powers appear in place on the shared
+  screens, gated by role. Organizers always see a chevron on each row they can change and "+ Add" rows; tapping
+  a row opens its sheet. A section changed as a whole (Info's Stay, House rules) has a chevron on its heading
+  (`ui-section` `editable`), which opens that section's sheet. Round setup changes in place and saves as it goes.
+  There is no Edit / Done pill. Things that can't be undone ask in `ui-confirm-sheet`.
+- **Five tabs:** Home · Scorecard · Board · Trip · Profile. The first four follow the current trip (in progress,
+  else the one picked on Profile on this phone, else the next); Profile is outside any trip. Someone on no trip
+  sees Profile alone, with no tab bar. The trip line in headers is a plain label.
+- **Headings sit above cards.** `ui-section` puts its title (24 px, heading font) and note above whatever it
+  holds, 10 px apart; pages stack sections 28 px apart. Cards hold content only: no `ui-section-head` inside a
+  `ui-card`. `ui-board` and `ui-game-card` draw their titles the same way.
 - **Pickers:** no native `<select>`. Up to four choices: `ui-segmented`. More: `ui-picker-sheet` (with search
   when the list can grow). Dates, times and number keypads stay native (`inputmode="decimal"` for an index).
 - **Disclosure rows** use `ui-list-row`'s `expanded`: the chevron turns from right to down.

@@ -44,6 +44,23 @@ export interface MyTrip extends TripInfo {
 
 const KEY = 'teed.session';
 const TRIPS_KEY = 'teed.trips';
+/** The trip last opened from Profile on this phone. */
+const PICKED_KEY = 'teed.picked';
+
+/**
+ * The trip Home, Scorecard, Board and Trip follow: one in progress, else the one picked on
+ * Profile on this phone (while it is still one of my trips), else my next, else the first.
+ * (An in-progress trip wins at launch, so the app opens on the trip being played.)
+ */
+export function currentTrip(trips: MyTrip[], picked: string | null): MyTrip | null {
+  return (
+    trips.find((t) => t.stage === 'in_progress') ??
+    trips.find((t) => t.id === picked) ??
+    trips.find((t) => t.bucket === 'next') ??
+    trips[0] ??
+    null
+  );
+}
 
 /**
  * Which trip the app is on.
@@ -62,7 +79,10 @@ export class SessionService {
   );
   readonly trips = signal<MyTrip[]>(this.load<MyTrip[]>(TRIPS_KEY, Array.isArray) ?? []);
 
-  /** True for the people who get the "Manage" pill: the organizer and co-organizers. */
+  /** The person is on at least one trip: the tab bar shows. */
+  readonly hasTrips = computed(() => this.trips().length > 0 || !!this.session());
+
+  /** The organizer and co-organizers of the open trip. */
   readonly canManage = computed(() => {
     const role = this.session()?.player.role;
     return role === 'organizer' || role === 'co_organizer';
@@ -127,15 +147,34 @@ export class SessionService {
     return true;
   }
 
+  /** Opens a trip picked on Profile: it becomes the current trip on this phone. */
+  async pick(tripId: string): Promise<boolean> {
+    if (!(await this.open(tripId))) return false;
+    this.store(PICKED_KEY, tripId);
+    return true;
+  }
+
   /**
-   * Where the app starts: the Home of a trip in progress, else You.
+   * Opens the current trip (see currentTrip()) unless it is already open. False when I'm on no
+   * trip, or it can't be opened.
+   */
+  async openCurrent(): Promise<boolean> {
+    const trip = currentTrip(
+      this.trips(),
+      this.load<string>(PICKED_KEY, (v) => !!v),
+    );
+    if (!trip) return false;
+    if (this.session()?.trip.id === trip.id) return true;
+    return this.open(trip.id);
+  }
+
+  /**
+   * Where the app starts: the current trip's Home, else Profile (no trips at all).
    * (Works from what the phone has saved when there is no connection.)
    */
   async startUrl(): Promise<string> {
     await this.loadTrips();
-    const now = this.trips().find((t) => t.stage === 'in_progress');
-    if (now && (await this.open(now.id))) return '/home';
-    return '/you';
+    return (await this.openCurrent()) ? '/home' : '/profile';
   }
 
   /**
@@ -146,11 +185,16 @@ export class SessionService {
     const saved = this.session();
     if (!this.auth.me() || !(await this.loadTrips()) || !saved) return;
     if (this.session() !== saved) return; // it changed while we were asking
-    if (!this.trips().some((t) => t.id === saved.trip.id)) return this.leave();
+    // Taken off the open trip: on to whichever is current now (none: Profile alone).
+    if (!this.trips().some((t) => t.id === saved.trip.id)) {
+      this.leave();
+      await this.openCurrent();
+      return;
+    }
     await this.open(saved.trip.id);
   }
 
-  /** Back to You: closes the open trip. */
+  /** Closes the open trip (it was deleted, or I was taken off it). */
   leave(): void {
     this.session.set(null);
     this.remove(KEY);
@@ -161,6 +205,7 @@ export class SessionService {
     this.trips.set([]);
     this.remove(KEY);
     this.remove(TRIPS_KEY);
+    this.remove(PICKED_KEY);
   }
 
   private save(session: TripSession): void {

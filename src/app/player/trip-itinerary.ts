@@ -12,12 +12,11 @@ import {
   UiCard,
   UiChoicePills,
   UiConfirmSheet,
-  UiEditPill,
   UiField,
   UiItineraryRow,
   UiListRow,
   UiPickerSheet,
-  UiSectionHead,
+  UiSection,
   UiSheet,
   UiSkeleton,
 } from '../core/ui';
@@ -74,8 +73,8 @@ function tripDays(start: string, end: string): string[] {
 
 /**
  * Trip › Itinerary: one day at a time, picked from the trip's days. Each day's title reads
- * "Travel day · Thu, Oct 8" or "Round 2 · Sat, Oct 10"; organizers get Edit beside it, which
- * edits that day only (rows open a sheet; "+ Add to Thursday" at the bottom). Suggested changes
+ * "Travel day · Thu, Oct 8" or "Round 2 · Sat, Oct 10". There is no edit mode: organizers always
+ * see a chevron on each item (it opens the item's sheet) and "+ Add to Thursday" at the bottom. Suggested changes
  * show as a Review card above the days, for organizers.
  */
 @Component({
@@ -86,12 +85,11 @@ function tripDays(start: string, end: string): string[] {
     UiCard,
     UiChoicePills,
     UiConfirmSheet,
-    UiEditPill,
     UiField,
     UiItineraryRow,
     UiListRow,
     UiPickerSheet,
-    UiSectionHead,
+    UiSection,
     UiSheet,
     UiSkeleton,
   ],
@@ -126,62 +124,54 @@ function tripDays(start: string, end: string): string[] {
     @if (loading()) {
       <ui-skeleton shape="block" height="200px" />
     } @else {
-      <ui-card [attr.aria-label]="header()">
-        <ui-section-head [title]="header()">
+      <ui-section [title]="header()" [attr.aria-label]="header()">
+        <ui-card>
+          @for (row of rows(); track row.key) {
+            @if (row.round) {
+              <a
+                ui-itinerary-row
+                round
+                icon="flag"
+                [routerLink]="['/trip/rounds', row.round.row.id]"
+                [title]="row.title"
+                [time]="row.time"
+                [detail]="row.detail"
+              ></a>
+            } @else if (canEdit() && row.item) {
+              <button
+                ui-itinerary-row
+                type="button"
+                chevron
+                [icon]="row.icon"
+                [title]="row.title"
+                [time]="row.time"
+                [detail]="row.detail"
+                (click)="openItem(row.item)"
+              ></button>
+            } @else {
+              <ui-itinerary-row
+                [icon]="row.icon"
+                [title]="row.title"
+                [time]="row.time"
+                [detail]="row.detail"
+              />
+            }
+          } @empty {
+            @if (!canEdit()) {
+              <ui-list-row title="Nothing planned" />
+            }
+          }
           @if (canEdit()) {
             <button
-              ui-edit-pill
-              action
-              [editing]="editing()"
-              (click)="editing.set(!editing())"
-            ></button>
-          }
-        </ui-section-head>
-        @for (row of rows(); track row.key) {
-          @if (row.round) {
-            <a
-              ui-itinerary-row
-              round
-              icon="flag"
-              [routerLink]="['/trip/rounds', row.round.row.id]"
-              [title]="row.title"
-              [time]="row.time"
-              [detail]="row.detail"
-            ></a>
-          } @else if (editing() && row.item) {
-            <button
-              ui-itinerary-row
+              ui-list-row
               type="button"
-              chevron
-              [icon]="row.icon"
-              [title]="row.title"
-              [time]="row.time"
-              [detail]="row.detail"
-              (click)="openItem(row.item)"
+              icon="plus"
+              [title]="'Add to ' + weekday()"
+              (click)="openItem(null)"
             ></button>
-          } @else {
-            <ui-itinerary-row
-              [icon]="row.icon"
-              [title]="row.title"
-              [time]="row.time"
-              [detail]="row.detail"
-            />
           }
-        } @empty {
-          @if (!editing()) {
-            <ui-list-row title="Nothing planned" />
-          }
-        }
-        @if (editing()) {
-          <button
-            ui-list-row
-            type="button"
-            icon="plus"
-            [title]="'Add to ' + weekday()"
-            (click)="openItem(null)"
-          ></button>
-        }
-      </ui-card>
+        </ui-card>
+      </ui-section>
     }
 
     <ui-sheet
@@ -287,7 +277,6 @@ export class TripItinerary {
   protected readonly canEdit = computed(
     () => this.role() !== null && this.role() !== 'player' && this.trip()?.status !== 'final',
   );
-  protected readonly editing = signal(false);
   protected readonly picked = signal<string | null>(null);
 
   protected readonly form = signal<Form | null>(null);
@@ -385,7 +374,6 @@ export class TripItinerary {
 
   protected pickDay(day: string | null): void {
     this.picked.set(day);
-    this.editing.set(false);
   }
 
   private detailOf(i: ItineraryItem): string {

@@ -32,6 +32,7 @@ export {
   roundBoard,
   roundNets,
   settleUp,
+  thruText,
   toParText,
   tripBoard,
   tripNets,

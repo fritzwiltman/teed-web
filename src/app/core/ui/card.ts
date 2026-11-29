@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, booleanAttribute, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, booleanAttribute, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { UiIcon } from './icon';
 
@@ -50,8 +50,12 @@ export class UiCard {
 }
 
 /**
- * The head of a card: a title, with an optional note and chevron at the right. Put the Edit pill
- * (or another small action) inside with the `action` attribute: it sits beside the title.
+ * A section's heading, which sits ABOVE its card: the title in the heading font (24 px bold), an
+ * optional muted note at the right, and an optional chevron. Something small that belongs to the
+ * title (the amber "!") goes inside with the `lead` attribute; an action at the right with
+ * `action`. Cards hold content only: never put this inside a ui-card.
+ *
+ * Usually written for you by ui-section, which also spaces it from its card.
  */
 @Component({
   selector: 'ui-section-head',
@@ -70,14 +74,9 @@ export class UiCard {
   styles: `
     :host {
       display: flex;
-      align-items: center;
-      gap: var(--s2);
-      min-height: 48px;
-      padding: var(--s3) var(--s4) var(--s1);
-    }
-    :host-context(ui-card.pad) {
-      min-height: 0;
-      padding: 0;
+      align-items: baseline;
+      gap: var(--s3);
+      padding: 0 var(--s1);
     }
     h2 {
       flex: 1;
@@ -85,14 +84,18 @@ export class UiCard {
       display: flex;
       align-items: center;
       gap: var(--s2);
-      font-size: 20px;
+      font-size: 24px;
+      letter-spacing: -0.3px;
     }
     .note {
+      flex: none;
+      white-space: nowrap;
       font-size: 14px;
       font-weight: 500;
       color: var(--muted);
     }
     ui-icon {
+      align-self: center;
       color: var(--muted);
       width: 20px;
       height: 20px;
@@ -103,4 +106,61 @@ export class UiSectionHead {
   readonly title = input.required<string>();
   readonly note = input<string>();
   readonly chevron = input(false, { transform: booleanAttribute });
+}
+
+/**
+ * A section of a page: its heading (ui-section-head) above, then whatever goes in it (a card,
+ * a board, a few rows of buttons), 10 px apart. Pages stack sections 28 px apart.
+ *
+ *   <ui-section title="House rules" note="90%"><ui-card>…</ui-card></ui-section>
+ *
+ * Without a title it is only the spacing. `[lead]` and `[action]` children go to the heading.
+ * `editable` (organizers, with no edit mode): the heading becomes a button with a chevron that
+ * emits `opened`, and the page opens that section's sheet.
+ */
+@Component({
+  selector: 'ui-section',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [UiSectionHead],
+  template: `
+    @if (title() && editable()) {
+      <button type="button" class="open" (click)="opened.emit()">
+        <ui-section-head [title]="title()!" [note]="note()" chevron>
+          <ng-container ngProjectAs="[lead]"><ng-content select="[lead]" /></ng-container>
+        </ui-section-head>
+      </button>
+    } @else if (title()) {
+      <ui-section-head [title]="title()!" [note]="note()">
+        <ng-container ngProjectAs="[lead]"><ng-content select="[lead]" /></ng-container>
+        <ng-container ngProjectAs="[action]"><ng-content select="[action]" /></ng-container>
+      </ui-section-head>
+    }
+    <ng-content />
+  `,
+  styles: `
+    :host {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+    .open {
+      display: block;
+      width: 100%;
+      min-height: var(--tap);
+      padding: 0;
+      border: 0;
+      background: none;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+  `,
+})
+export class UiSection {
+  readonly title = input<string>();
+  readonly note = input<string>();
+  readonly editable = input(false, { transform: booleanAttribute });
+  readonly opened = output<void>();
 }

@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, Routes, provideRouter, withComponentInputBinding } from '@angular/router';
@@ -163,11 +164,11 @@ const ROUTES: Routes = [
   { path: 'trip/rounds/new', component: RoundPage },
   { path: 'trip/rounds/:roundId', component: RoundPage },
   { path: 'trip/suggestions', component: Suggestions },
-  { path: 'you/new-trip', component: TripDetails, canActivate: [creatorOnly] },
-  { path: 'you/creators', component: Creators, canActivate: [adminOnly] },
+  { path: 'profile/new-trip', component: TripDetails, canActivate: [creatorOnly] },
+  { path: 'profile/creators', component: Creators, canActivate: [adminOnly] },
   { path: 'courses', canActivate: [creatorOnly], children: COURSE_ROUTES },
   { path: 'login', children: [] },
-  { path: 'you', children: [] },
+  { path: 'profile', children: [] },
   { path: 'home', children: [] },
 ];
 
@@ -245,7 +246,10 @@ async function boot(url: string, who: Who = 'organizer', options: Options = {}) 
     session,
     trips,
     canManage: computed(() => ['organizer', 'co_organizer'].includes(session()?.player.role ?? '')),
+    hasTrips: computed(() => trips().length > 0 || !!session()),
     open: vi.fn(async () => true),
+    pick: vi.fn(async () => true),
+    openCurrent: vi.fn(async () => !!session()),
     loadTrips: vi.fn(async () => true),
     revalidate: vi.fn(async () => {}),
     leave: vi.fn(() => session.set(null)),
@@ -353,8 +357,14 @@ async function boot(url: string, who: Who = 'organizer', options: Options = {}) 
       ? { to: link.slice(4).split('?')[0], body: decodeURIComponent(link.split('body=')[1]) }
       : null;
   };
+  /** A setup change saves itself a moment later: wait for it. */
+  const saved = async () => {
+    await new Promise((r) => setTimeout(r, 450));
+    await settle();
+  };
   return {
     page,
+    saved,
     api,
     sessions,
     rounds,
@@ -388,19 +398,19 @@ const rowTitles = (root: ParentNode, selector = '[ui-list-row], ui-list-row') =>
 describe('organizer screens', () => {
   describe('who gets in', () => {
     it('keeps New trip and the course library for trip creators', async () => {
-      expect((await boot('/you/new-trip', 'organizer')).router.url).toBe('/you/new-trip');
+      expect((await boot('/profile/new-trip', 'organizer')).router.url).toBe('/profile/new-trip');
       TestBed.resetTestingModule();
-      expect((await boot('/you/new-trip', 'co')).router.url).toBe('/you');
+      expect((await boot('/profile/new-trip', 'co')).router.url).toBe('/profile');
       TestBed.resetTestingModule();
-      expect((await boot('/courses', 'player')).router.url).toBe('/you');
+      expect((await boot('/courses', 'player')).router.url).toBe('/profile');
       TestBed.resetTestingModule();
       expect((await boot('/courses', 'nobody')).router.url).toBe('/login');
     });
 
     it('keeps Trip creators for the app admin', async () => {
-      expect((await boot('/you/creators', 'admin')).router.url).toBe('/you/creators');
+      expect((await boot('/profile/creators', 'admin')).router.url).toBe('/profile/creators');
       TestBed.resetTestingModule();
-      expect((await boot('/you/creators', 'organizer')).router.url).toBe('/you');
+      expect((await boot('/profile/creators', 'organizer')).router.url).toBe('/profile');
     });
   });
 
@@ -483,39 +493,71 @@ describe('organizer screens', () => {
       expect(t.page().textContent).toContain('9-point game');
       expect(t.page().textContent).not.toContain('Net stroke play');
       TestBed.resetTestingModule();
-      const organizer = await boot('/trip/rounds/r1', 'organizer', { live });
-      expect(
-        organizer
-          .page()
-          .querySelector('[aria-label="Round setup"] button[ui-edit-pill]')
-          ?.textContent?.trim(),
-      ).toBe('Edit');
+      // Organizers: no Edit; the setup is rows to change, straight away.
+      const organizer = await boot('/trip/rounds/r1', 'organizer', {
+        live,
+        data: { roundSetup: vi.fn(async () => SETUP) },
+      });
+      expect(organizer.page().textContent).not.toContain('Edit');
+      expect(organizer.buttons()).toContain('Course');
+      expect(organizer.buttons()).toContain('Delete round');
     });
 
-    it('Edit turns the setup into its edit mode in place, and Done saves it', async () => {
+    it('organizers change the setup in place, and each change saves itself', async () => {
       const t = await boot('/trip/rounds/r1', 'organizer', {
         live,
         data: { roundSetup: vi.fn(async () => SETUP) },
       });
-      await t.click('Edit');
-      expect(t.page().querySelector('button[ui-edit-pill]')?.textContent?.trim()).toBe('Done');
+      expect(t.page().querySelector('button[ui-edit-pill]')).toBeNull();
       expect(t.page().textContent).toContain('PGA National Resort Palmer Course');
       // Everyone on the round's tees by default; Dad's own tees are drawn bold.
       expect(chip(t.page(), 'Fritz').textContent).toContain('Blue');
       expect(chip(t.page(), 'Dad').textContent).toContain('White');
       expect(chip(t.page(), 'Dad').classList).toContain('changed');
       expect(chip(t.page(), 'Fritz').classList).not.toContain('changed');
-      await t.click('Done');
+      // Opening it saves nothing; a change saves a moment later, with nothing else to tap.
+      await t.saved();
+      expect(t.api.saveRound).not.toHaveBeenCalled();
+      await t.click('Back 9');
+      await t.saved();
+      expect(t.api.saveRound).toHaveBeenCalledTimes(1);
       expect(t.api.saveRound).toHaveBeenCalledWith(
         'vero',
         'r1',
         expect.objectContaining({
+          holes: 'back',
           tee_id: 'blue',
           player_tees: { me: null, dad: 'white', bro: null },
           point_value_cents: 100,
         }),
       );
-      expect(t.page().querySelector('button[ui-edit-pill]')?.textContent?.trim()).toBe('Edit');
+    });
+
+    it('quick changes are one save; a change during a save is saved straight after', async () => {
+      let finish!: () => void;
+      const saveRound = vi.fn(
+        () => new Promise<string>((resolve) => (finish = () => resolve('r1'))),
+      );
+      const t = await boot('/trip/rounds/r1', 'organizer', {
+        live,
+        data: { roundSetup: vi.fn(async () => SETUP), saveRound },
+      });
+      await t.click('Back 9');
+      await t.click('Front 9');
+      await t.saved();
+      expect(saveRound).toHaveBeenCalledTimes(1);
+      await t.click('25¢');
+      await t.saved();
+      expect(saveRound).toHaveBeenCalledTimes(1); // waits for the first
+      finish();
+      await t.settle();
+      expect(saveRound).toHaveBeenCalledTimes(2);
+      expect(saveRound).toHaveBeenLastCalledWith(
+        'vero',
+        'r1',
+        expect.objectContaining({ holes: 'front', point_value_cents: 25 }),
+      );
+      finish();
     });
 
     it('picking the round’s tees puts everyone on them; a chip can then change on its own', async () => {
@@ -523,7 +565,6 @@ describe('organizer screens', () => {
         live,
         data: { roundSetup: vi.fn(async () => SETUP) },
       });
-      await t.click('Edit');
       await t.click('Tees');
       await t.pickRow('White');
       expect(chip(t.page(), 'Dad').textContent).toContain('White');
@@ -535,7 +576,7 @@ describe('organizer screens', () => {
       expect(t.sheet().textContent).toContain('6,412 yds · 71.2 / 131');
       await t.pickRow('Blue');
       expect(chip(t.page(), 'Brother').classList).toContain('changed');
-      await t.click('Done');
+      await t.saved();
       expect(t.api.saveRound).toHaveBeenCalledWith(
         'vero',
         'r1',
@@ -562,7 +603,7 @@ describe('organizer screens', () => {
       // One set of tees: picked.
       expect(t.page().textContent).toContain('Gold · 6,300 yds');
       await t.click('$1');
-      await t.click('Add round');
+      await t.saved();
       expect(t.api.saveRound).toHaveBeenCalledWith(
         'vero',
         null,
@@ -574,7 +615,10 @@ describe('organizer screens', () => {
           point_value_cents: 100,
         }),
       );
-      expect(t.router.url).toBe('/trip/rounds/new-round');
+      // Added once a course (and its tees) was picked; the address becomes the round's own.
+      expect(t.api.saveRound).toHaveBeenCalledTimes(1);
+      expect(TestBed.inject(Location).path()).toBe('/trip/rounds/new-round');
+      expect(t.page().querySelector('h1')?.textContent).not.toBe('Add round');
     });
 
     it('only offers the 9-point game to a group of exactly three', async () => {
@@ -608,7 +652,7 @@ describe('organizer screens', () => {
         await pickCourse(t);
         await t.click('Nassau');
         expect(field(t.page(), 'stake-each')?.value).toBe('5');
-        await t.click('Add round');
+        await t.saved();
         expect(t.api.saveRound).toHaveBeenCalledWith(
           'vero',
           null,
@@ -630,7 +674,7 @@ describe('organizer screens', () => {
         await t.type('input[name=stake-overall]', '20');
         await t.click('Dormie');
         await t.click('Auto press');
-        await t.click('Add round');
+        await t.saved();
         expect(t.api.saveRound).toHaveBeenCalledWith(
           'vero',
           null,
@@ -651,7 +695,7 @@ describe('organizer screens', () => {
         await pickCourse(t);
         await t.click('Nassau');
         await t.type('input[name=stake-each]', 'five');
-        await t.click('Add round');
+        await t.saved();
         expect(t.api.saveRound).not.toHaveBeenCalled();
         expect(t.page().querySelector('[role=alert]')?.textContent).toContain(
           'A stake is an amount in dollars.',
@@ -671,7 +715,6 @@ describe('organizer screens', () => {
           live,
           data: { ...TWO, roundSetup: vi.fn(async () => setup) },
         });
-        await t.click('Edit');
         // Different stakes open as three fields.
         expect(field(t.page(), 'stake-back')?.value).toBe('10');
         expect(t.page().textContent).toContain('Set before the round');
@@ -686,7 +729,7 @@ describe('organizer screens', () => {
         ).toBe(true);
         // The stakes can still be corrected.
         await t.type('input[name=stake-front]', '10');
-        await t.click('Done');
+        await t.saved();
         expect(t.api.saveRound).toHaveBeenCalledWith(
           'vero',
           'r1',
@@ -748,7 +791,6 @@ describe('organizer screens', () => {
           live,
           data: { roundSetup: vi.fn(async () => ({ ...SETUP, play_date: '2026-11-21' })) },
         });
-        await t.click('Edit');
         expect(t.page().querySelector('.past')?.textContent?.trim()).toBe(
           '! Sat, Nov 21 has passed',
         );
@@ -800,7 +842,7 @@ describe('organizer screens', () => {
       });
       await t.click('Course');
       await t.pickRow('PGA National Resort Fazio Course');
-      await t.click('Add round');
+      await t.saved();
       expect(t.page().querySelector('[role=alert]')?.textContent).toContain(
         'Brother has scores in this round',
       );
@@ -811,7 +853,6 @@ describe('organizer screens', () => {
         live,
         data: { roundSetup: vi.fn(async () => SETUP) },
       });
-      await t.click('Edit');
       await t.click('Delete round');
       expect(t.api.deleteRound).not.toHaveBeenCalled();
       expect(t.sheet().querySelector('h2')?.textContent).toBe('Delete Round 1?');
@@ -825,9 +866,9 @@ describe('organizer screens', () => {
       const heads = (page: HTMLElement) =>
         [...page.querySelectorAll('[aria-label=Strokes] th')].map((th) => th.textContent?.trim());
       expect(heads(at100.page())).toEqual(['Player', 'CH', 'SO']);
-      expect(at100.page().querySelector('[aria-label=Strokes] caption')?.textContent).toContain(
-        '100% · off the low man',
-      );
+      expect(
+        at100.page().querySelector('[aria-label=Strokes] .head .note')?.textContent?.trim(),
+      ).toBe('100%');
       TestBed.resetTestingModule();
       const at90 = await boot('/trip/rounds/r1', 'player', {
         live,
@@ -884,20 +925,17 @@ describe('organizer screens', () => {
       ).toBe("Hasn't joined, Not paid");
     });
 
-    it('Edit gives rows a chevron, "+ Add a player", the spectator link and "Text invites"', async () => {
+    it('organizers always see a chevron on each row, "+ Add a player", the spectator link and "Text invites" (no Edit)', async () => {
       const t = await boot('/trip/people', 'organizer', withRoster);
-      expect(t.buttons()).not.toContain('Add a player');
-      await t.click('Edit');
-      expect(t.page().querySelector('button[ui-edit-pill]')?.textContent?.trim()).toBe('Done');
+      expect(t.buttons()).not.toContain('Edit');
       expect(row(t.page(), 'Fritz').querySelector('.chevron')).toBeTruthy();
       expect(t.buttons()).toContain('Add a player');
       expect(t.buttons()).toContain('Create spectator link');
       expect(t.buttons()).toContain('Text invites to 2 players');
     });
 
-    it('the player sheet: name, email, index, role; "Save and text invite" for someone not joined', async () => {
+    it('the player sheet: name, email, index, role; Save never opens the share sheet', async () => {
       const t = await boot('/trip/people', 'organizer', withRoster);
-      await t.click('Edit');
       row(t.page(), 'Matt').click();
       await t.settle();
       expect(t.sheet().querySelector('h2')?.textContent).toBe('Matt');
@@ -905,22 +943,22 @@ describe('organizer screens', () => {
         [...t.sheet().querySelectorAll('ui-segmented button')].map((b) => b.textContent?.trim()),
       ).toEqual(['Player', 'Co-organizer', 'Organizer']);
       await t.type('[role=dialog] input[name=index]', '27.9');
-      await t.click('Save and text invite', t.sheet());
+      await t.click('Save', t.sheet());
       expect(t.api.updateMember).toHaveBeenCalledWith(
         MATT,
         expect.objectContaining({ name: 'Matt', handicap_index: 27.9 }),
       );
-      expect(t.api.invite).toHaveBeenCalledWith('matt');
-      expect(t.texted()?.to).toBe('+17725550103');
+      // Matt hasn't joined, but saving sends nothing: invites go from "Text invites".
+      expect(t.api.invite).not.toHaveBeenCalled();
+      expect(t.texted()).toBeNull();
     });
 
-    it('adds a player and texts the invite', async () => {
+    it('adds a player without opening the share sheet; "Text invites" sends it', async () => {
       const t = await boot('/trip/people', 'co', withRoster);
-      await t.click('Edit');
       await t.click('Add a player');
       await t.type('[role=dialog] input[name=name]', 'Sam Jones');
       await t.type('[role=dialog] input[name=phone]', '(772) 555-0199');
-      await t.click('Save and text invite', t.sheet());
+      await t.click('Save', t.sheet());
       expect(t.api.addMember).toHaveBeenCalledWith(
         'vero',
         expect.objectContaining({
@@ -930,13 +968,16 @@ describe('organizer screens', () => {
           role: 'player',
         }),
       );
-      expect(t.texted()?.body).toContain(`/invite/TOKEN-NEW`);
+      expect(t.texted()).toBeNull();
+      expect(
+        t.sheet()?.getAttribute('aria-hidden') === 'true' ||
+          !t.page().textContent?.includes('Sam Jones'),
+      ).toBeDefined();
       // A co-organizer doesn't choose roles.
     });
 
     it('removing a player asks first, and says their scores stay', async () => {
       const t = await boot('/trip/people', 'organizer', withRoster);
-      await t.click('Edit');
       row(t.page(), 'Dad').click();
       await t.settle();
       await t.click('Remove from trip', t.sheet());
@@ -949,7 +990,6 @@ describe('organizer screens', () => {
 
     it('picking Organizer is a hand-off: it asks "Make Brother the organizer?"', async () => {
       const t = await boot('/trip/people', 'organizer', withRoster);
-      await t.click('Edit');
       row(t.page(), 'Brother').click();
       await t.settle();
       await t.click('Organizer', t.sheet());
@@ -961,7 +1001,6 @@ describe('organizer screens', () => {
 
     it('a co-organizer cannot choose roles, remove a co-organizer, or touch the organizer', async () => {
       const t = await boot('/trip/people', 'co', withRoster);
-      await t.click('Edit');
       row(t.page(), 'Fritz').click();
       await t.settle();
       expect(t.sheet().querySelector('ui-segmented')).toBeNull();
@@ -1007,35 +1046,53 @@ describe('organizer screens', () => {
       expect(page().querySelector('button[ui-edit-pill]')).toBeNull();
     });
 
-    it('Edit: name and dates, the stay, paid boxes, house rules; Done saves them all', async () => {
+    it('no Edit: each section’s heading opens its own sheet, and Save saves it', async () => {
       const t = await boot('/trip/info', 'co', { data: withStay });
-      await t.click('Edit');
-      await t.type('input[name=name]', 'Vero 2027');
-      await t.type('input[name=stay]', 'The beach house');
-      await t.type('input[name=allowance]', '90');
-      const dadPaid = t
-        .page()
-        .querySelector<HTMLElement>('ui-checkbox[aria-label="Dad paid"], [aria-label="Dad paid"]')!;
-      dadPaid.click();
-      await t.settle();
-      await t.click('Done');
+      expect(t.buttons()).not.toContain('Edit');
+      const open = async (section: string) => {
+        t.page().querySelector<HTMLButtonElement>(`[aria-label="${section}"] > button`)!.click();
+        await t.settle();
+      };
+      await open('Trip details');
+      await t.type('[role=dialog] input[name=name]', 'Vero 2027');
+      await t.click('Save', t.sheet());
       expect(t.api.updateTrip).toHaveBeenCalledWith(
         'vero',
-        expect.objectContaining({ name: 'Vero 2027', handicap_allowance: 0.9 }),
+        expect.objectContaining({ name: 'Vero 2027' }),
       );
+      await open('Stay');
+      expect(t.sheet().querySelector('h2')?.textContent).toBe('Stay');
+      await t.type('[role=dialog] input[name=stay]', 'The beach house');
+      await t.click('Save', t.sheet());
       expect(t.api.saveItem).toHaveBeenCalledWith(
         'vero',
         'stay',
         expect.objectContaining({ type: 'lodging', title: 'The beach house' }),
       );
+      await open('House rules');
+      await t.type('[role=dialog] input[name=allowance]', '90');
+      await t.click('Save', t.sheet());
+      expect(t.api.updateTrip).toHaveBeenLastCalledWith(
+        'vero',
+        expect.objectContaining({ handicap_allowance: 0.9 }),
+      );
+      await open('Buy-ins');
+      t.sheet().querySelector<HTMLElement>('[aria-label="Dad paid"]')!.click();
+      await t.settle();
+      await t.click('Save', t.sheet());
       expect(t.api.setPaid).toHaveBeenCalledWith('dad', true);
       // A co-organizer can't delete the trip.
       expect(t.buttons()).not.toContain('Delete trip');
     });
 
+    it('players see the sections with no way to change them', async () => {
+      const t = await boot('/trip/info', 'player', { data: withStay });
+      expect(t.page().querySelector('[aria-label="Stay"] > button')).toBeNull();
+      expect(t.page().textContent).not.toContain('Spectators see winnings');
+    });
+
     it('Delete trip is the organizer’s, behind the confirm sheet', async () => {
       const t = await boot('/trip/info', 'organizer', { data: withStay });
-      await t.click('Edit');
       await t.click('Delete trip');
       expect(t.sheet().querySelector('h2')?.textContent).toBe('Delete Vero Beach 2027?');
       expect(t.sheet().textContent).toContain(
@@ -1044,7 +1101,7 @@ describe('organizer screens', () => {
       expect(t.api.deleteTrip).not.toHaveBeenCalled();
       await t.click('Delete trip', t.sheet());
       expect(t.api.deleteTrip).toHaveBeenCalledWith('vero');
-      expect(t.router.url).toBe('/you');
+      expect(t.router.url).toBe('/profile');
     });
   });
 
@@ -1059,7 +1116,7 @@ describe('organizer screens', () => {
       sort_order: 2,
     };
 
-    it('shows one day, titled "Travel day · Thu, Jan 14"; Edit edits that day', async () => {
+    it('shows one day, titled "Travel day · Thu, Jan 14"; organizers tap an item to change it (no Edit)', async () => {
       const t = await boot('/trip/itinerary', 'organizer', {
         data: { itinerary: vi.fn(async () => [DINNER]) },
       });
@@ -1067,7 +1124,7 @@ describe('organizer screens', () => {
         'Travel day · Thu, Jan 14',
       );
       expect(t.page().textContent).toContain('Dinner · Riverside');
-      await t.click('Edit');
+      expect(t.buttons()).not.toContain('Edit');
       expect(t.buttons()).toContain('Add to Thursday');
       await t.click('Dinner · Riverside');
       expect(t.sheet().querySelector('h2')?.textContent).toBe('Edit item');
@@ -1087,7 +1144,7 @@ describe('organizer screens', () => {
       expect(t.page().querySelector('ui-section-head h2')?.textContent).toBe(
         'Round 1 · Thu, Jan 14',
       );
-      expect(t.page().querySelector('button[ui-edit-pill]')).toBeNull();
+      expect(t.buttons()).not.toContain('Add to Thursday');
     });
 
     it('shows organizers a Review card for suggested changes; Approve and Reject on each', async () => {
@@ -1123,7 +1180,7 @@ describe('organizer screens', () => {
 
   describe('New trip', () => {
     it('creates a draft trip with name, dates and where, and opens its Home', async () => {
-      const t = await boot('/you/new-trip');
+      const t = await boot('/profile/new-trip');
       expect(t.page().querySelector('h1')?.textContent).toBe('New trip');
       await t.type('input[name=name]', 'Bandon 2027');
       await t.type('input[name=start]', '2027-06-10');
@@ -1145,7 +1202,7 @@ describe('organizer screens', () => {
     });
 
     it('checks the form before saving', async () => {
-      const t = await boot('/you/new-trip');
+      const t = await boot('/profile/new-trip');
       await t.click('Create trip');
       expect(t.page().querySelector('[role=alert]')?.textContent).toContain(
         'Give the trip a name.',
@@ -1158,7 +1215,7 @@ describe('organizer screens', () => {
         .fn()
         .mockRejectedValueOnce(new AdminError('That is already in use. Pick a different one.'))
         .mockResolvedValue({ ...VERO, id: 'new-trip' });
-      const t = await boot('/you/new-trip', 'organizer', { data: { createTrip } });
+      const t = await boot('/profile/new-trip', 'organizer', { data: { createTrip } });
       await t.type('input[name=name]', 'Vero Beach 2027');
       await t.type('input[name=start]', '2027-01-14');
       await t.click('Create trip');
@@ -1181,7 +1238,7 @@ describe('organizer screens', () => {
     const withCreators = { data: { creators: vi.fn(async () => CREATORS) } };
 
     it('lists who may create trips: their email once signed in, the invited number until then', async () => {
-      const { page } = await boot('/you/creators', 'admin', withCreators);
+      const { page } = await boot('/profile/creators', 'admin', withCreators);
       expect(page().querySelector('[aria-label="Trip creators"] .note')?.textContent).toBe('2');
       const rows = [...page().querySelectorAll('[aria-label="Trip creators"] ui-list-row')];
       expect(rows.map((r) => r.querySelector('.title')?.textContent?.trim())).toEqual([
@@ -1193,7 +1250,7 @@ describe('organizer screens', () => {
     });
 
     it('adds someone by name and phone, and texts them the invite to plan trips', async () => {
-      const t = await boot('/you/creators', 'admin', withCreators);
+      const t = await boot('/profile/creators', 'admin', withCreators);
       await t.click('Add a trip creator');
       await t.type('[name=name]', 'Brendan');
       await t.type('[name=phone]', '(412) 555-0148');

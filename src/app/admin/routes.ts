@@ -12,7 +12,7 @@ export const creatorOnly: CanActivateFn = async () => {
   await auth.ready();
   const me = auth.me();
   if (!me) return router.parseUrl('/login');
-  return me.is_trip_creator || me.is_admin ? true : router.parseUrl('/you');
+  return me.is_trip_creator || me.is_admin ? true : router.parseUrl('/profile');
 };
 
 /** The app admin's own screens: who may create trips. */
@@ -22,7 +22,7 @@ export const adminOnly: CanActivateFn = async () => {
   await auth.ready();
   const me = auth.me();
   if (!me) return router.parseUrl('/login');
-  return me.is_admin ? true : router.parseUrl('/you');
+  return me.is_admin ? true : router.parseUrl('/profile');
 };
 
 /** The course library, for anyone who may create trips. Loaded only when it is opened. */

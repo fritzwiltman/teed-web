@@ -421,8 +421,8 @@ describe('a Nassau round through the engine', () => {
   it('the board has a money column, and the trip adds it to the other games', () => {
     const result = scoreRound(round({}, 18, { auto_press: true }));
     const board = roundBoard(result, 'fritz');
-    expect(board.columns).toEqual(['Gross', 'Net', 'To par', 'Thru', 'Nassau']);
-    expect(board.rows.map((r) => [r.name, r.cells[4]])).toEqual([
+    expect(board.columns).toEqual(['Gross', 'To par', 'Thru', 'Nassau']);
+    expect(board.rows.map((r) => [r.name, r.cells[3]])).toEqual([
       ['Brother', '+$5.00'],
       ['Fritz', '−$5.00'],
     ]);

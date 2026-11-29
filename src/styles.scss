@@ -116,10 +116,18 @@ textarea {
   width: 100%;
   max-width: var(--column);
   margin: 0 auto;
-  padding: var(--s4) var(--s4) var(--s6);
+  padding: var(--s5) var(--s4) var(--s6);
   display: flex;
   flex-direction: column;
-  gap: var(--gap-cards);
+  gap: var(--gap-sections);
+}
+
+// The Trip tab's segments render inside .content: their sections join its page stack.
+.content > app-trip-itinerary,
+.content > app-trip-courses,
+.content > app-trip-people,
+.content > app-trip-info {
+  display: contents;
 }
 
 // Layout helpers. These arrange components; they never restyle one.
@@ -174,5 +182,53 @@ textarea {
 @keyframes ui-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+// ── Screen transitions (see core/transitions.ts) ─────────────────────────────
+// A fade between tabs; a slide for going deeper and coming back. The tab bar stays put.
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 200ms;
+}
+html[data-transition='push']::view-transition-old(root) {
+  animation: 260ms ease both vt-out-left;
+}
+html[data-transition='push']::view-transition-new(root) {
+  animation: 260ms ease both vt-in-right;
+}
+html[data-transition='back']::view-transition-old(root) {
+  animation: 260ms ease both vt-out-right;
+}
+html[data-transition='back']::view-transition-new(root) {
+  animation: 260ms ease both vt-in-left;
+}
+@keyframes vt-in-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes vt-out-left {
+  to {
+    transform: translateX(-30%);
+    opacity: 0.6;
+  }
+}
+@keyframes vt-in-left {
+  from {
+    transform: translateX(-30%);
+    opacity: 0.6;
+  }
+}
+@keyframes vt-out-right {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }

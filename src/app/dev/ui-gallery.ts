@@ -23,6 +23,7 @@ import {
   UiLiveDot,
   UiNameButton,
   UiPaidStatus,
+  UiSection,
   UiSectionHead,
   UiSegmented,
   UiSheet,
@@ -33,15 +34,12 @@ import {
   UiToast,
   UiAttention,
   UiConfirmSheet,
-  UiEditPill,
   UiIndexSheet,
   UiLogo,
   UiPickerSheet,
   UiSyncLine,
   UiTeesChip,
-  UiTripSwitcher,
   PickerOption,
-  SwitcherTrip,
   TeeOption,
 } from '../core/ui';
 
@@ -79,6 +77,7 @@ const PHOTO =
     UiLiveDot,
     UiNameButton,
     UiPaidStatus,
+    UiSection,
     UiSectionHead,
     UiSegmented,
     UiSheet,
@@ -89,13 +88,11 @@ const PHOTO =
     UiToast,
     UiAttention,
     UiConfirmSheet,
-    UiEditPill,
     UiIndexSheet,
     UiLogo,
     UiPickerSheet,
     UiSyncLine,
     UiTeesChip,
-    UiTripSwitcher,
   ],
   template: `
     <div class="halves">
@@ -116,10 +113,9 @@ const PHOTO =
         <div class="filler">Scroll inside this frame: the band collapses to a compact bar.</div>
       </div>
 
-      <h3>ui-header-band · trip: the switcher line, and Alert for organizers</h3>
+      <h3>ui-header-band · trip: the trip line (a plain label), and Alert for organizers</h3>
       <div class="frame">
         <ui-header-band
-          switcher
           label="Southern Pines · Oct 8–12"
           title="Round 2 · Sat, Oct 10"
           action="Alert"
@@ -129,7 +125,7 @@ const PHOTO =
 
       <h3>ui-header-band · scorecard: the title opens the hole picker</h3>
       <div class="frame">
-        <ui-header-band switcher label="Round 4 · Mon, Oct 12" title="Hole 7" titleTap />
+        <ui-header-band label="Round 4 · Mon, Oct 12" title="Hole 7" titleTap />
       </div>
 
       <h3>ui-logo</h3>
@@ -144,45 +140,53 @@ const PHOTO =
         <div class="filler">Scroll: the back chevron stays in the compact bar.</div>
       </div>
 
-      <h3>ui-card · ui-section-head · ui-list-row</h3>
-      <ui-card>
-        <ui-section-head title="Setup" note="3 of 4 done" chevron />
-        <a ui-list-row href="/dev/ui" title="Trip details" chevron></a>
-        <a ui-list-row href="/dev/ui" title="People" detail="8 players · 1 co-admin" chevron></a>
-        <ui-list-row icon="bed" title="The house" detail="1420 Ocean Dr" value="4:00 PM" />
-        <ui-list-row title="Handicap allowance" value="90%" />
-        <ui-list-row title="Fritz Wiltman" detail="Index 18.6">
-          <ui-chip after-title>Owner</ui-chip>
-          <button ui-button size="small" type="button">Text link</button>
-        </ui-list-row>
-      </ui-card>
-      <ui-card pad>
-        <ui-section-head title="A padded card" />
-        <p class="detail">One block of content rather than rows.</p>
-      </ui-card>
-      <ui-card link="/dev/ui">
-        <ui-section-head title="The whole card is a link" note="See all" chevron />
-        <ui-list-row title="Round 1" value="Final" />
-      </ui-card>
+      <h3>ui-section · ui-section-head above its card · ui-list-row</h3>
+      <ui-section title="Setup" note="3 of 4 done">
+        <ui-card>
+          <a ui-list-row href="/dev/ui" title="Trip details" chevron></a>
+          <a ui-list-row href="/dev/ui" title="People" detail="8 players · 1 co-admin" chevron></a>
+          <ui-list-row icon="bed" title="The house" detail="1420 Ocean Dr" value="4:00 PM" />
+          <ui-list-row title="Handicap allowance" value="90%" />
+          <ui-list-row title="Fritz Wiltman" detail="Index 18.6">
+            <ui-chip after-title>Owner</ui-chip>
+            <button ui-button size="small" type="button">Text link</button>
+          </ui-list-row>
+        </ui-card>
+      </ui-section>
+      <ui-section title="A padded card">
+        <ui-card pad>
+          <p class="detail">One block of content rather than rows.</p>
+        </ui-card>
+      </ui-section>
+      <ui-section title="The whole card is a link" note="See all">
+        <ui-card link="/dev/ui">
+          <ui-list-row title="Round 1" value="Final" />
+        </ui-card>
+      </ui-section>
 
-      <h3>Edit pill · edit mode · ui-attention</h3>
-      <ui-card aria-label="People">
-        <ui-section-head title="Players · 3">
+      <h3>No edit mode: an organizer's rows always have chevrons and + Add · ui-attention</h3>
+      <ui-section title="Players · 3" aria-label="People">
+        <ui-card>
           <button
-            ui-edit-pill
-            action
-            [editing]="editing()"
-            (click)="editing.set(!editing())"
+            ui-list-row
+            type="button"
+            title="Fritz"
+            detail="Organizer"
+            value="18.6"
+            chevron
           ></button>
-        </ui-section-head>
-        <ui-list-row title="Fritz" detail="Organizer" value="18.6" [chevron]="editing()" />
-        <ui-list-row title="Charlie" detail="Player" value="19.1" [chevron]="editing()">
-          <ui-attention after-title [reasons]="['No email yet', 'Not paid']" />
-        </ui-list-row>
-        @if (editing()) {
+          <button ui-list-row type="button" title="Charlie" detail="Player" value="19.1" chevron>
+            <ui-attention after-title [reasons]="['No email yet', 'Not paid']" />
+          </button>
           <button ui-list-row type="button" icon="plus" title="Add a player"></button>
-        }
-      </ui-card>
+        </ui-card>
+      </ui-section>
+      <h3>ui-section · editable: the heading opens that section's sheet</h3>
+      <ui-section title="House rules" editable (opened)="sheet.set(true)">
+        <ui-card>
+          <ui-list-row title="Handicap allowance" value="90%" />
+        </ui-card>
+      </ui-section>
 
       <h3>ui-list-row · disclosure (chevron turns down, 150ms)</h3>
       <ui-card>
@@ -251,23 +255,11 @@ const PHOTO =
         (confirmed)="confirming.set(false)"
       />
 
-      <h3>ui-trip-switcher</h3>
-      <button ui-button variant="outline" type="button" (click)="switching.set(true)">
-        Open the switcher
-      </button>
-      <ui-trip-switcher
-        [(open)]="switching"
-        name="Fritz"
-        initial="F"
-        [trips]="switcherTrips"
-        current="sp"
-      />
-
       <h3>ui-board · plain: the strokes card, like GHIN</h3>
       <ui-board
         plain
         title="Strokes"
-        note="90% · off the low man"
+        note="90%"
         [columns]="['CH', 'PH', 'SO']"
         [valueColumn]="2"
         [rows]="strokes"
@@ -362,7 +354,7 @@ const PHOTO =
 
       <h3>ui-tab-bar · player</h3>
       <div class="frame bar"><ui-tab-bar [tabs]="playerTabs" active="home" /></div>
-      <h3>ui-tab-bar · player, a live round</h3>
+      <h3>ui-tab-bar · during your live round: Scorecard filled, the dot pulsing</h3>
       <div class="frame bar"><ui-tab-bar [tabs]="liveTabs" active="board" /></div>
       <h3>ui-tab-bar · spectator: Home and Board</h3>
       <div class="frame bar"><ui-tab-bar [tabs]="spectatorTabs" active="board" /></div>
@@ -576,12 +568,10 @@ export class UiGallery {
     { value: '9', label: 'Front 9' },
   ];
   protected readonly sheet = signal(false);
-  protected readonly editing = signal(false);
   protected readonly open = signal(false);
   protected readonly picking = signal(false);
   protected readonly indexing = signal(false);
   protected readonly confirming = signal(false);
-  protected readonly switching = signal(false);
   protected readonly course = signal<string | null>('palmer');
   protected readonly teeA = signal<string | null>('silver');
   protected readonly teeB = signal<string | null>('white');
@@ -600,10 +590,6 @@ export class UiGallery {
     { value: 'dunes', title: 'Palmetto Dunes · Arthur Hills', detail: 'Hilton Head Island, SC' },
     { value: 'par3', title: 'Palm Beach Par 3', detail: 'Palm Beach, FL' },
   ];
-  protected readonly switcherTrips: SwitcherTrip[] = [
-    { id: 'sp', name: 'Southern Pines 2026', detail: 'Oct 8–12 · now' },
-    { id: 'vero', name: 'Vero Beach 2027', detail: 'Jan 14–17' },
-  ];
   protected readonly strokes: BoardRow[] = [
     { pos: '', name: 'Von', detail: '4.2 HCI', cells: ['4', '4', '0'] },
     { pos: '', name: 'Fritz', detail: '15.8 HCI', cells: ['17', '15', '11'] },
@@ -619,9 +605,10 @@ export class UiGallery {
     { key: 'score', label: 'Scorecard', icon: 'card', link: '/dev/ui' },
     { key: 'board', label: 'Board', icon: 'board', link: '/dev/ui' },
     { key: 'trip', label: 'Trip', icon: 'trip', link: '/dev/ui' },
+    { key: 'profile', label: 'Profile', icon: 'person', link: '/dev/ui', initial: 'F' },
   ];
   protected readonly liveTabs: Tab[] = this.playerTabs.map((tab) =>
-    tab.key === 'board' ? { ...tab, live: true } : tab,
+    tab.key === 'score' ? { ...tab, live: true } : tab,
   );
   protected readonly spectatorTabs: Tab[] = this.playerTabs.filter(
     (tab) => tab.key === 'home' || tab.key === 'board',

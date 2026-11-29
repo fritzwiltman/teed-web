@@ -12,7 +12,7 @@ type Segment = 'itinerary' | 'courses' | 'people' | 'info';
   selector: 'app-trip-page',
   imports: [RouterOutlet, TripHeader, UiSegmented],
   template: `
-    <app-trip-header title="Trip overview" />
+    <app-trip-header title="Trip details" />
     <main class="content">
       <ui-segmented
         label="Trip overview"

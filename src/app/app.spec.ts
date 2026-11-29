@@ -12,7 +12,7 @@ import { RoundRow, RoundsService, TripRules, roundInput, safeResult } from './co
 import { nassauRow, roundRow } from './core/rounds.testing';
 import { LaunchService } from './core/launch';
 import { ScoreQueue } from './core/score-queue';
-import { MyTrip, SessionService, TripSession } from './core/session';
+import { MyTrip, SessionService, TripSession, currentTrip } from './core/session';
 import { SUPABASE } from './core/supabase';
 
 const FRITZ: Me = {
@@ -126,6 +126,7 @@ async function boot(url: string, saved: TripSession | null, options: Options = {
     }),
     signOut: vi.fn(async () => me.set(null)),
   };
+  let picked: string | null = null;
   const sessions = {
     session,
     trips,
@@ -138,10 +139,18 @@ async function boot(url: string, saved: TripSession | null, options: Options = {
       session.set({ trip, player: { ...SAVED.player, id: trip.member_id, role: trip.role } });
       return true;
     }),
-    startUrl: vi.fn(async () => {
-      const now = trips().find((t) => t.stage === 'in_progress');
-      return now && (await sessions.open(now.id)) ? '/home' : '/you';
+    hasTrips: computed(() => trips().length > 0 || !!session()),
+    // The real rule (core/session.ts currentTrip): in progress, else picked, else next, else first.
+    openCurrent: vi.fn(async () => {
+      const t = currentTrip(trips(), picked);
+      if (!t) return false;
+      return session()?.trip.id === t.id ? true : sessions.open(t.id);
     }),
+    pick: vi.fn(async (id: string) => {
+      picked = id;
+      return sessions.open(id);
+    }),
+    startUrl: vi.fn(async () => ((await sessions.openCurrent()) ? '/home' : '/profile')),
     revalidate: vi.fn(async () => {}),
     leave: vi.fn(() => session.set(null)),
   };
@@ -363,7 +372,7 @@ async function boot(url: string, saved: TripSession | null, options: Options = {
 }
 
 const tabs = (el: HTMLElement) =>
-  [...el.querySelectorAll('ui-tab-bar a')].map((a) => a.textContent?.trim());
+  [...el.querySelectorAll('ui-tab-bar a .name')].map((a) => a.textContent?.trim());
 const pill = (el: HTMLElement) => el.querySelector<HTMLAnchorElement>('ui-header-band .action');
 const rows = (el: HTMLElement, card: string) =>
   [
@@ -385,16 +394,22 @@ describe('App', () => {
       }
     });
 
-    it('signs in with an emailed code and starts at You when no trip is in progress', async () => {
-      const { router, auth, signIn, el } = await boot('/login', null, {
-        me: null,
-        trips: [mine({ stage: 'upcoming' })],
-      });
+    it('signs in with an emailed code, to Profile when on no trip', async () => {
+      const { router, auth, signIn, el } = await boot('/login', null, { me: null, trips: [] });
       await signIn('Fritz@Example.com');
       expect(auth.sendCode).toHaveBeenCalledWith('Fritz@Example.com');
       expect(auth.verify).toHaveBeenCalledWith('fritz@example.com', '482193');
-      expect(router.url).toBe('/you');
-      expect(el.querySelector('h1')?.textContent).toContain('Fritz');
+      expect(router.url).toBe('/profile');
+      expect(el.querySelector('[aria-label=Trips]')?.textContent).toContain('No trips yet');
+    });
+
+    it('signs in to the next trip’s Home when none is in progress', async () => {
+      const { router, signIn } = await boot('/login', null, {
+        me: null,
+        trips: [mine({ stage: 'upcoming' })],
+      });
+      await signIn('fritz@example.com');
+      expect(router.url).toBe('/home');
     });
 
     it("signs in straight to a trip's Home when one is in progress", async () => {
@@ -416,18 +431,32 @@ describe('App', () => {
       expect(sessions.revalidate).toHaveBeenCalled();
     });
 
-    it('is You otherwise, even with a trip left open from last time', async () => {
-      const { router } = await boot('/', SAVED, { trips: [mine({ stage: 'upcoming' })] });
-      expect(router.url).toBe('/you');
+    it('with nothing in progress, is the next trip’s Home', async () => {
+      const { router, session } = await boot('/', null, {
+        trips: [mine({ id: 't9', name: 'Vero Beach 2027', stage: 'upcoming' })],
+      });
+      expect(router.url).toBe('/home');
+      expect(session()?.trip.id).toBe('t9');
     });
 
-    it('skips Sign in when already signed in', async () => {
-      const { router } = await boot('/login', null, { trips: [] });
-      expect(router.url).toBe('/you');
+    it('is Profile alone, with no tab bar, for someone on no trip', async () => {
+      const { router, el } = await boot('/login', null, { trips: [] });
+      expect(router.url).toBe('/profile');
+      expect(el.querySelector('ui-tab-bar')).toBeNull();
     });
 
-    it('sends a trip screen with no trip open to You', async () => {
-      expect((await boot('/board', null)).router.url).toBe('/you');
+    it('sends a trip screen with no trip at all to Profile', async () => {
+      expect((await boot('/board', null)).router.url).toBe('/profile');
+    });
+
+    it('opens the current trip for a trip screen when none is open', async () => {
+      const { router, session } = await boot('/board', null, { trips: [mine({})] });
+      expect(router.url).toBe('/board');
+      expect(session()?.trip.id).toBe('t1');
+    });
+
+    it('sends the old You address to Profile', async () => {
+      expect((await boot('/you', SAVED)).router.url).toBe('/profile');
     });
   });
 
@@ -484,63 +513,89 @@ describe('App', () => {
       return out;
     };
 
-    it('has the name beside the logo, and one Trips card: Next big with its countdown, then Upcoming and Past', async () => {
-      const { el } = await boot('/you', null, { trips: TRIPS });
-      expect(el.querySelector('header h1')?.textContent).toBe('Fritz');
-      expect(el.querySelector('header ui-logo')).toBeTruthy();
+    it('has the teed lockup alone in the header, then Trips above its card: Next big with its countdown, then Upcoming and Past', async () => {
+      const { el } = await boot('/profile', null, { trips: TRIPS });
+      expect(el.querySelector('header h1 ui-logo')).toBeTruthy();
+      expect(el.querySelector('header h1')?.textContent?.trim()).toBe('teed');
+      expect(el.querySelector('[aria-label=Trips] > ui-section-head h2')?.textContent).toBe(
+        'Trips',
+      );
       const next = trips(el).querySelector('.next')!;
       expect(next.querySelector('h2')?.textContent).toBe('Vero Beach 2027');
       expect(next.querySelector('.facts')?.textContent?.trim()).toBe('Jan 11–15 · 4 players');
       expect(next.querySelector('.days')?.textContent).toMatch(/^\d+$/);
-      expect([...next.querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual([
-        'Open trip',
-      ]);
+      expect(
+        [...next.querySelectorAll('button, a[ui-button]')].map((b) => b.textContent?.trim()),
+      ).toEqual(['Open trip']);
       expect(group(el, 'Upcoming')).toEqual(['Myrtle Beach 2027', 'Bandon 2027']);
       expect(group(el, 'Past')).toEqual(['Southern Pines 2026']);
       expect([...trips(el).querySelectorAll('ui-badge')].map((b) => b.textContent?.trim())).toEqual(
         ['Draft', 'Final'],
       );
-      expect(el.querySelector('ui-tab-bar')).toBeNull();
+      // Profile is the fifth tab, lit.
+      expect(el.querySelector('ui-tab-bar a.on')?.textContent).toContain('Profile');
     });
 
     it("shows a past trip's dates, and its finish and winnings once there are any", async () => {
-      const { el } = await boot('/you', null, {
+      const { el } = await boot('/profile', null, {
         trips: [mine({ bucket: 'past', stage: 'final', finish: '1st', winnings: 190 })],
       });
       expect(trips(el).textContent).toContain('Oct 8–12 · 1st · $190');
     });
 
     it('a first-time player sees Next and Your golf only; on no trip, "No trips yet"', async () => {
-      const first = await boot('/you', null, { trips: [TRIPS[0]] });
+      const first = await boot('/profile', null, { trips: [TRIPS[0]] });
       expect(first.el.querySelectorAll('ui-card').length).toBe(2);
       expect(first.el.querySelector('.fab')).toBeNull();
       TestBed.resetTestingModule();
-      const none = await boot('/you', null, { trips: [] });
+      const none = await boot('/profile', null, { trips: [] });
       expect(trips(none.el).textContent).toContain('No trips yet');
       expect(trips(none.el).textContent).toContain(
         'When an organizer adds you, the trip shows up here.',
       );
     });
 
-    it('opens every trip at its Home, a draft too', async () => {
-      const published = await boot('/you', null, { trips: TRIPS });
+    it('opens every trip at its Home, a draft too, and makes it the current trip', async () => {
+      const published = await boot('/profile', null, { trips: TRIPS });
       await published.click('Myrtle Beach 2027');
-      expect(published.sessions.open).toHaveBeenCalledWith('t2');
+      expect(published.sessions.pick).toHaveBeenCalledWith('t2');
+      expect(published.session()?.trip.id).toBe('t2');
       expect(published.router.url).toBe('/home');
       TestBed.resetTestingModule();
-      const draft = await boot('/you', null, { trips: TRIPS });
+      const draft = await boot('/profile', null, { trips: TRIPS });
       await draft.click('Bandon 2027');
       expect(draft.sessions.open).toHaveBeenCalledWith('t3');
       expect(draft.router.url).toBe('/home');
     });
 
-    it('closes any trip left open', async () => {
-      const { sessions } = await boot('/you', SAVED, { trips: [mine({ stage: 'upcoming' })] });
-      expect(sessions.leave).toHaveBeenCalled();
+    it('keeps the current trip open: Profile is outside any one trip, not a way out of it', async () => {
+      const { sessions, session } = await boot('/profile', SAVED, {
+        trips: [mine({ stage: 'upcoming' })],
+      });
+      expect(sessions.leave).not.toHaveBeenCalled();
+      expect(session()?.trip.id).toBe('t1');
+    });
+
+    it('Your golf: the Name row opens a sheet to change it', async () => {
+      const { el, click, auth, settle } = await boot('/profile', null);
+      await click('Name');
+      const sheet = [...el.querySelectorAll('[role=dialog]')].find((d) =>
+        d.textContent?.includes('Your name'),
+      )!;
+      const input = sheet.querySelector<HTMLInputElement>('input[name=display-name]')!;
+      expect(input.value).toBe('Fritz');
+      input.value = 'Fritz Wiltman';
+      input.dispatchEvent(new Event('input'));
+      sheet.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      await settle();
+      expect(auth.saveProfile).toHaveBeenCalledWith({
+        display_name: 'Fritz Wiltman',
+        handicap_index: 18.6,
+      });
     });
 
     it('Your golf: the handicap index row opens a sheet to change it; email is shown', async () => {
-      const { el, click, auth, settle } = await boot('/you', null);
+      const { el, click, auth, settle } = await boot('/profile', null);
       expect(el.querySelector('[aria-label="Your golf"]')?.textContent).toContain(
         'fritz@example.com',
       );
@@ -560,23 +615,23 @@ describe('App', () => {
     });
 
     it('gives trip creators "+ New trip" floating; the admin also gets Trip creators', async () => {
-      const plain = await boot('/you', null);
+      const plain = await boot('/profile', null);
       expect(plain.el.querySelector('.fab')).toBeNull();
-      expect(plain.el.querySelector('[aria-label=Admin]')).toBeNull();
+      expect(plain.el.querySelector('[aria-label=Organizing]')).toBeNull();
       TestBed.resetTestingModule();
-      const creator = await boot('/you', null, { me: { ...FRITZ, is_trip_creator: true } });
+      const creator = await boot('/profile', null, { me: { ...FRITZ, is_trip_creator: true } });
       expect(creator.el.querySelector('.fab')?.textContent?.trim()).toBe('+ New trip');
-      expect(creator.el.querySelector('.fab')?.getAttribute('href')).toBe('/you/new-trip');
-      expect(creator.el.querySelector('[aria-label=Admin]')).toBeNull();
+      expect(creator.el.querySelector('.fab')?.getAttribute('href')).toBe('/profile/new-trip');
+      expect(rows(creator.el, 'Organizing')).toEqual(['Course library']);
       TestBed.resetTestingModule();
-      const admin = await boot('/you', null, {
+      const admin = await boot('/profile', null, {
         me: { ...FRITZ, is_trip_creator: true, is_admin: true },
       });
-      expect(rows(admin.el, 'Admin')).toEqual(['Trip creators']);
+      expect(rows(admin.el, 'Organizing')).toEqual(['Trip creators', 'Course library']);
     });
 
     it('signs out to Sign in', async () => {
-      const { click, auth, router } = await boot('/you', null);
+      const { click, auth, router } = await boot('/profile', null);
       await click('Sign out');
       expect(auth.signOut).toHaveBeenCalled();
       expect(router.url).toBe('/login');
@@ -584,13 +639,32 @@ describe('App', () => {
   });
 
   describe('tab bar', () => {
-    it('has Home, Scorecard, Board and Trip, with the current one lit', async () => {
+    it('has Home, Scorecard, Board, Trip and Profile, with the current one lit', async () => {
       const { el, router, fixture } = await boot('/home', SAVED);
-      expect(tabs(el)).toEqual(['Home', 'Scorecard', 'Board', 'Trip']);
+      expect(tabs(el)).toEqual(['Home', 'Scorecard', 'Board', 'Trip', 'Profile']);
+      // Profile's icon is your initial in a circle.
+      expect(el.querySelector('ui-tab-bar a:last-child .initial')?.textContent?.trim()).toBe('F');
       expect(el.querySelector('ui-tab-bar a.on')?.textContent).toContain('Home');
       await router.navigateByUrl('/board');
       await fixture.whenStable();
       expect(el.querySelector('ui-tab-bar a[aria-current=page]')?.textContent).toContain('Board');
+    });
+  });
+
+  describe('the Scorecard tab during your round', () => {
+    const ME2: TripSession = { ...SAVED, player: { ...SAVED.player, id: 'me' } };
+    it('is filled with the live dot while your round is in play, and plain otherwise', async () => {
+      const today = new Date();
+      const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      const live = await boot('/board', ME2, { live: [roundRow({ play_date: day }, { me: [4] })] });
+      const tab = [...live.el.querySelectorAll('ui-tab-bar a')][1];
+      expect(tab.classList).toContain('live');
+      expect(tab.querySelector('ui-live-dot')).toBeTruthy();
+      TestBed.resetTestingModule();
+      const idle = await boot('/board', ME2, { live: [roundRow({ play_date: day })] });
+      expect(
+        [...idle.el.querySelectorAll('ui-tab-bar a')][1].querySelector('ui-live-dot'),
+      ).toBeNull();
     });
   });
 
@@ -626,55 +700,29 @@ describe('App', () => {
       expect(data.sendAlert).toHaveBeenCalledWith('t1', 'important', 'Breakfast ends at 9:30.');
     });
 
-    it('the trip line opens the switcher, on every trip screen: You, then current and upcoming trips', async () => {
-      const trips = [
-        mine({}),
-        mine({
-          id: 't2',
-          name: 'Vero Beach 2027',
-          stage: 'upcoming',
-          bucket: 'upcoming',
-          start_date: '2027-01-14',
-          end_date: '2027-01-17',
-        }),
-        mine({ id: 't3', name: 'Old trip', stage: 'final', bucket: 'past' }),
-      ];
+    it('the trip line is a plain label on every trip screen: no arrow, nothing to tap', async () => {
       for (const url of ['/home', '/score', '/board', '/trip/itinerary']) {
-        const { el, settle } = await boot(url, SAVED, { trips });
-        const line = el.querySelector<HTMLButtonElement>('ui-header-band .switch')!;
-        expect(line.textContent?.trim(), url).toBe('Southern Pines · Oct 8–12');
-        expect(line.querySelector('ui-icon')).toBeTruthy();
-        line.click();
-        await settle();
-        const sheet = el.querySelector('[role=dialog]')!;
-        expect(
-          [...sheet.querySelectorAll('.row .title')].map((t) => t.textContent?.trim()),
-        ).toEqual(['Fritz', 'Southern Pines 2026', 'Vero Beach 2027']);
-        expect(sheet.querySelector('.initial')?.textContent?.trim()).toBe('F');
-        expect(sheet.querySelector('.row[aria-current=true] .title')?.textContent?.trim()).toBe(
-          'Southern Pines 2026',
+        const { el } = await boot(url, SAVED);
+        expect(el.querySelector('ui-header-band .label')?.textContent?.trim(), url).toBe(
+          'Southern Pines · Oct 8–12',
         );
+        expect(el.querySelector('ui-header-band .bar button'), url).toBeNull();
         TestBed.resetTestingModule();
       }
     });
 
-    it('goes from a trip to You and back in two taps', async () => {
+    it('goes from a trip to Profile and to another trip in two taps', async () => {
       const trips = [
         mine({}),
         mine({ id: 't2', name: 'Vero Beach 2027', stage: 'upcoming', bucket: 'upcoming' }),
       ];
-      const { el, settle, router, sessions } = await boot('/home', SAVED, { trips });
-      el.querySelector<HTMLButtonElement>('ui-header-band .switch')!.click();
+      const { el, settle, router, session, click } = await boot('/home', SAVED, { trips });
+      [...el.querySelectorAll<HTMLAnchorElement>('ui-tab-bar a')].at(-1)!.click();
       await settle();
-      [...el.querySelectorAll<HTMLButtonElement>('[role=dialog] .row')][0].click();
-      await settle();
-      expect(sessions.leave).toHaveBeenCalled();
-      expect(router.url).toBe('/you');
-      [...el.querySelectorAll<HTMLButtonElement>('button')]
-        .find((b) => b.textContent?.trim() === 'Open trip')!
-        .click();
-      await settle();
+      expect(router.url).toBe('/profile');
+      await click('Vero Beach 2027');
       expect(router.url).toBe('/home');
+      expect(session()?.trip.id).toBe('t2');
     });
   });
 
@@ -795,10 +843,10 @@ describe('App', () => {
   });
 
   describe('Trip', () => {
-    it('is "Trip overview" with Itinerary · Courses · People · Info', async () => {
+    it('is "Trip details" with Itinerary · Courses · People · Info', async () => {
       const { el, router } = await boot('/trip', SAVED);
       expect(router.url).toBe('/trip/itinerary');
-      expect(el.querySelector('h1')?.textContent).toBe('Trip overview');
+      expect(el.querySelector('h1')?.textContent).toBe('Trip details');
       expect(
         [...el.querySelectorAll('main > ui-segmented button')].map((b) => b.textContent?.trim()),
       ).toEqual(['Itinerary', 'Courses', 'People', 'Info']);
@@ -873,7 +921,7 @@ describe('App', () => {
       expect(el.querySelector('ui-header-band .label')?.textContent).toContain('Round 1');
       expect(el.querySelector('[aria-label="Hole 2"]')).toBeTruthy();
       expect(el.querySelector('h1')?.textContent?.trim()).toBe('Hole 2');
-      expect(el.querySelector('ui-header-band .switch')?.textContent?.trim()).toMatch(
+      expect(el.querySelector('ui-header-band .label')?.textContent?.trim()).toMatch(
         /^Round 1 · \w{3}, \w{3} \d+$/,
       );
       expect(el.querySelector('[aria-label="Hole 2"] h2')?.textContent).toBe('Par 4');
@@ -924,17 +972,60 @@ describe('App', () => {
       expect(split.textContent).toMatch(/Brother\s*1/);
     });
 
-    it('shows Out, In and Total points, which add to 9 a hole', async () => {
+    it('sums up in one line per player: points, gross and to par (no Out / In, no net)', async () => {
       const { el } = await boot('/score', ME, {
         live: [playing({ me: all(9, 4), dad: all(9, 5), bro: all(9, 6) })],
       });
       // Dad nets 4 on every hole: he and Fritz tie for low, 4-4-1, nine times.
-      const totals = game(el, 'points')!;
-      expect(totals.textContent).toContain('9 holes');
-      expect(totals.textContent).toMatch(/Fritz\s*Out 36 · In 0 · Total 36/);
-      expect(totals.textContent).toMatch(/Brother\s*Out 9 · In 0 · Total 9/);
-      expect(totals.textContent).toMatch(/All\s*Out 81 · In 0 · Total 81/);
-      expect(game(el, 'Strokes')!.textContent).toMatch(/Dad\s*Gross 45 · Net 36/);
+      const summary = [...el.querySelectorAll('ui-game-card')].find(
+        (c) => c.querySelector('.note')?.textContent === 'Thru 9',
+      )!;
+      expect(summary.querySelector('h2')?.textContent).toBe('9-point game');
+      expect(summary.textContent).toMatch(/Fritz\s*36 pts · 36 · E/);
+      expect(summary.textContent).toMatch(/Dad\s*36 pts · 45 · E/);
+      expect(summary.textContent).toMatch(/Brother\s*9 pts · 54 · \+18/);
+      expect(summary.textContent).not.toContain('Out');
+      expect(game(el, 'Strokes')).toBeFalsy();
+    });
+
+    it('with no points game, the line is gross and to par under "Strokes"', async () => {
+      const row = playing(
+        { me: all(2, 4), dad: all(2, 5), bro: all(2, 6) },
+        {
+          round_formats: [{ format_key: 'stroke', settings: {}, sort_order: 0 }],
+        },
+      );
+      const { el } = await boot('/score', ME, { live: [row] });
+      expect(game(el, 'Strokes')!.textContent).toMatch(/Fritz\s*8 · E/);
+    });
+
+    it('has everyone’s card, hole by hole, under the summary; tapping a hole goes to it', async () => {
+      const { el, settle } = await boot('/score', ME, {
+        live: [playing({ me: [3, 5, 4], dad: [6, 6, 5], bro: [4, 4, 4] })],
+      });
+      const card = el.querySelector('[aria-label=Card]')!;
+      expect(card.querySelector('ui-section-head h2')?.textContent).toBe('Card');
+      expect([...card.querySelectorAll('thead th')].map((t) => t.textContent?.trim())).toEqual([
+        'Hole',
+        'Par',
+        'Fritz',
+        'Dad',
+        'Brother',
+      ]);
+      // My column is tinted; a birdie is red.
+      expect(card.querySelector('thead th.on')?.textContent?.trim()).toBe('Fritz');
+      const first = card.querySelector('tbody tr')!;
+      expect(first.querySelector('td.on .strokes')?.classList).toContain('under');
+      expect(card.textContent).toContain('Out');
+      expect(card.textContent).toContain('Total');
+      card.querySelector<HTMLButtonElement>('button[aria-label="Hole 2"]')!.click();
+      await settle();
+      expect(el.querySelector('h1')?.textContent?.trim()).toBe('Hole 2');
+    });
+
+    it('before the first score there is no card yet', async () => {
+      const { el } = await boot('/score', ME, { live: [playing()] });
+      expect(el.querySelector('[aria-label=Card]')).toBeNull();
     });
 
     it('the hole picker jumps to any hole', async () => {
@@ -1286,17 +1377,39 @@ describe('App', () => {
       expect((await boot('/board', ME)).el.textContent).toContain('No rounds yet.');
     });
 
+    it('tapping a player opens the group’s card, hole by hole, with that player’s column tinted', async () => {
+      const { el, settle } = await boot('/board', ME, { live: [playing(nine)] });
+      el.querySelector<HTMLButtonElement>('ui-board button[aria-label="Dad’s card"]')!.click();
+      await settle();
+      const sheet = [...el.querySelectorAll('[role=dialog]')].find((d) =>
+        d.querySelector('ui-hole-card'),
+      )!;
+      expect(sheet.querySelector('h2')?.textContent).toBe('Round 1 · Palmer');
+      expect([...sheet.querySelectorAll('thead th')].map((t) => t.textContent?.trim())).toEqual([
+        'Hole',
+        'Par',
+        'Fritz',
+        'Dad',
+        'Brother',
+      ]);
+      expect(sheet.querySelector('thead th.on')?.textContent?.trim()).toBe('Dad');
+      const first = sheet.querySelector('tbody tr')!;
+      expect(first.querySelector('td.on .strokes')?.textContent).toContain('5');
+      expect(first.querySelector('td.on .dots')?.textContent).toBe('●');
+      expect(first.querySelector('td.on .note')?.textContent).toBe('4 pts');
+    });
+
     it('a Nassau round: the bets with how each stands, a money column, then the settle-up', async () => {
       const { el } = await boot('/board', ME, {
         live: [nassauRow(18, { play_date: today() }, { auto_press: true, press_at: 'dormie' })],
       });
       expect(
         [...el.querySelectorAll('ui-board thead th')].map((th) => th.textContent?.trim()),
-      ).toEqual(['Pos', 'Name', 'Gross', 'Net', 'To par', 'Thru', 'Nassau']);
-      // Brother 77, Fritz 89 less 6.
+      ).toEqual(['Pos', 'Name', 'Gross', 'To par', 'Thru', 'Nassau']);
+      // Every score is in, so the board is tour style. Brother 77; Fritz 89 less 6 is +11.
       expect(cells(el)).toEqual([
-        ['1', 'Brother', '77', '77', '+5', '18', '−$5.00'],
-        ['2', 'Fritz', '89', '83', '+11', '18', '+$5.00'],
+        ['1', 'Brother', '77', '+5', 'F', '−$5.00'],
+        ['2', 'Fritz', '89', '+11', 'F', '+$5.00'],
       ]);
       const card = el.querySelector('ui-game-card')!;
       expect([...card.querySelectorAll('dt, dd')].map((d) => d.textContent?.trim())).toEqual([
@@ -1391,6 +1504,15 @@ describe('App', () => {
       expect(router.url).toBe('/board');
     });
 
+    it('opened on a link to another page, going Home soon after stays on Home', async () => {
+      const { router, settle } = await boot('/board', ME, { live: inPlay(), launch: true });
+      await router.navigateByUrl('/home');
+      await settle();
+      TestBed.inject(LaunchService).loaded(); // the rounds arrive late
+      await settle();
+      expect(router.url).toBe('/home');
+    });
+
     it('never moves someone who is using the app; only on coming back after two minutes away', async () => {
       const { router, settle, liveRows, el } = await boot('/home', ME, {
         live: [playing({}, { tee_time: null })],
@@ -1452,6 +1574,73 @@ describe('App', () => {
     });
   });
 
+  describe('a new trip’s Home, for organizers', () => {
+    const DRAFT: TripSession = {
+      ...ORGANIZER,
+      trip: { ...ORGANIZER.trip, status: 'draft' },
+    };
+    const steps = (el: HTMLElement) =>
+      [...el.querySelectorAll('[aria-label="Set up the trip"] [ui-list-row]')].map((r) =>
+        [
+          r.querySelector('.title')?.textContent?.trim(),
+          r.querySelector('.value')?.textContent?.trim() ?? '',
+        ].join(' '),
+      );
+
+    it('lists Add players · Add rounds · Add itinerary, each ticking itself off', async () => {
+      const { el } = await boot('/home', DRAFT, {
+        dataOverrides: {
+          roster: vi.fn(async () => [{ id: 'p1' }, { id: 'p2' }]),
+          itinerary: vi.fn(async () => []),
+        },
+      });
+      expect(steps(el)).toEqual(['Add players Done', 'Add rounds ', 'Add itinerary ']);
+      const links = [...el.querySelectorAll('[aria-label="Set up the trip"] a')].map((a) =>
+        a.getAttribute('href'),
+      );
+      expect(links).toEqual(['/trip/people', '/trip/courses', '/trip/itinerary']);
+    });
+
+    it('goes once all three are done', async () => {
+      const { el } = await boot('/home', DRAFT, {
+        rounds: [
+          {
+            round_number: 1,
+            play_date: '2027-01-14',
+            tee_time: '08:00:00',
+            status: 'scheduled',
+            courses: { name: 'Course 1', photo_path: null },
+            tees: { name: 'White' },
+            round_formats: [],
+            groups: [],
+          },
+        ],
+        dataOverrides: {
+          roster: vi.fn(async () => [{ id: 'p1' }, { id: 'p2' }]),
+          itinerary: vi.fn(async () => [{ id: 'i1' }]),
+        },
+      });
+      expect(el.querySelector('[aria-label="Set up the trip"]')).toBeNull();
+    });
+
+    it('is not shown to players', async () => {
+      const player: TripSession = { ...SAVED, trip: { ...SAVED.trip, status: 'draft' } };
+      const { el } = await boot('/home', player);
+      expect(el.querySelector('[aria-label="Set up the trip"]')).toBeNull();
+    });
+  });
+
+  describe('Arlo', () => {
+    it('keeps his animations to himself: the mini board’s heading on Home never tilts', async () => {
+      const { el } = await boot('/home', SAVED, { rounds: [] });
+      const css = [...el.querySelectorAll('.dog style')].map((st) => st.textContent ?? '').join('');
+      expect(css).toContain('.head');
+      // Every rule in his inlined SVG is scoped to it, so a .head elsewhere (ui-board's) is left alone.
+      for (const rule of css.match(/[^{}]+\{[^{}]*animation:[^{}]*\}/g) ?? [])
+        expect(rule.trim().startsWith('svg.arlo-dog'), rule).toBe(true);
+    });
+  });
+
   describe('Home during a round', () => {
     const homeRound = (groups: unknown[]) => ({
       round_number: 1,
@@ -1495,7 +1684,7 @@ describe('App', () => {
   });
 
   describe('a round’s page', () => {
-    it('shows the setup and the strokes to everyone; only organizers get Edit', async () => {
+    it('shows the setup and the strokes to everyone; organizers get the setup to change, with no Edit', async () => {
       const { el } = await boot('/trip/rounds/r1', ME, { live: [playing()] });
       const setup = el.querySelector('[aria-label="Round setup"]')!;
       expect(setup.textContent).toContain('PGA National Palmer');
@@ -1504,20 +1693,16 @@ describe('App', () => {
       expect(setup.textContent).toMatch(/9-point game\s*50¢ a point/);
       // Like GHIN: the name over the index, then CH and SO. No PH at 100%.
       const strokes = el.querySelector('ui-board[aria-label=Strokes]')!;
-      expect(strokes.querySelector('caption')?.textContent).toContain('100% · off the low man');
+      // The note is the allowance alone.
+      expect(strokes.querySelector('.head .note')?.textContent?.trim()).toBe('100%');
       expect(heads(strokes)).toEqual(['Player', 'CH', 'SO']);
       expect(sheet(strokes)).toEqual([
         ['Fritz', '10.0 HCI', '10', '0'],
         ['Dad', '20.0 HCI', '20', '10'],
         ['Brother', '10.0 HCI', '10', '0'],
       ]);
-      expect(el.querySelector('button[ui-edit-pill]')).toBeNull();
-      TestBed.resetTestingModule();
-      const organizer: TripSession = { ...ME, player: { ...ME.player, role: 'organizer' } };
-      const edit = (await boot('/trip/rounds/r1', organizer, { live: [playing()] })).el;
-      expect(
-        edit.querySelector('[aria-label="Round setup"] button[ui-edit-pill]')?.textContent?.trim(),
-      ).toBe('Edit');
+      expect(el.querySelector('[aria-label="Round setup"] button')).toBeNull();
+      expect(el.textContent).not.toContain('Edit');
     });
 
     it('shows PH when the allowance is not 100%', async () => {
@@ -1526,7 +1711,7 @@ describe('App', () => {
         rules: { handicap_allowance: 0.9 },
       });
       const strokes = el.querySelector('ui-board[aria-label=Strokes]')!;
-      expect(strokes.querySelector('caption')?.textContent).toContain('90% · off the low man');
+      expect(strokes.querySelector('.head .note')?.textContent?.trim()).toBe('90%');
       expect(heads(strokes)).toEqual(['Player', 'CH', 'PH', 'SO']);
       expect(sheet(strokes)).toEqual([
         ['Fritz', '10.0 HCI', '10', '9', '0'],
@@ -1738,10 +1923,10 @@ describe('App', () => {
         "Southern Pines 2026 opens once it's published.",
       );
       await hidden.click('Continue');
-      expect(hidden.router.url).toBe('/you');
+      expect(hidden.router.url).toBe('/profile');
     });
 
-    it('invites someone to plan trips, and lands them on You as a trip creator', async () => {
+    it('invites someone to plan trips, and lands them on Profile as a trip creator', async () => {
       const { el, router, signIn, auth } = await boot('/invite/TOKEN-2', null, {
         me: null,
         functions: { invite: { kind: 'creator', inviter: 'Fritz', name: 'Brendan' } },
@@ -1752,7 +1937,7 @@ describe('App', () => {
       expect(el.querySelector('h1')?.textContent).toBe('Plan golf trips on Teed');
       await signIn('brendan@example.com');
       expect(auth.refresh).toHaveBeenCalled();
-      expect(router.url).toBe('/you');
+      expect(router.url).toBe('/profile');
       expect(el.querySelector('.fab')?.textContent?.trim()).toBe('+ New trip');
     });
 

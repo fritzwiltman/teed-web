@@ -162,7 +162,7 @@ export class Invite {
       await this.auth.refresh(); // a new trip creator, or a name taken from the invite
       await this.sessions.loadTrips();
       if (!result.trip_id) {
-        await this.router.navigateByUrl('/you');
+        await this.router.navigateByUrl('/profile');
         return;
       }
       const mine = this.sessions.trips().find((t) => t.id === result.trip_id);
@@ -170,12 +170,12 @@ export class Invite {
         // A player can't see a trip until it is published.
         const preview = this.preview();
         const waiting = preview?.kind === 'trip' ? preview.trip.name : 'Your trip';
-        this.joined.set({ next: '/you', label: 'Continue', waiting });
+        this.joined.set({ next: '/profile', label: 'Continue', waiting });
       } else if (mine.stage === 'draft') {
         // A co-organizer's draft opens where it is set up.
         this.joined.set({ next: `/admin/trips/${mine.id}`, label: `Open ${mine.name}` });
       } else if (!(await this.sessions.open(mine.id))) {
-        this.joined.set({ next: '/you', label: 'Continue' });
+        this.joined.set({ next: '/profile', label: 'Continue' });
       } else if (['standalone', 'other'].includes(this.install.platform())) {
         this.joined.set({ next: '/home', label: `Open ${mine.name}` });
       } else {

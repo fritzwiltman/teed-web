@@ -22,12 +22,12 @@ import {
   UiField,
   UiIndexSheet,
   UiListRow,
-  UiSectionHead,
+  UiSection,
   UiSegmented,
   UiSheet,
   UiSkeleton,
 } from '../core/ui';
-import { nextHole, toParText } from '../scoring';
+import { nextHole, thruText, toParText } from '../scoring';
 import { TripHeader } from './trip-header';
 
 interface RoundRow {
@@ -71,7 +71,7 @@ const PULL_MAX = 230;
     UiField,
     UiIndexSheet,
     UiListRow,
-    UiSectionHead,
+    UiSection,
     UiSegmented,
     UiSheet,
     UiSkeleton,
@@ -106,19 +106,36 @@ const PULL_MAX = 230;
               {{ busy() ? 'Publishing…' : 'Publish' }}
             </button>
           </ui-card>
+          @if (firstSteps().length) {
+            <ui-section title="Set up the trip" aria-label="Set up the trip">
+              <ui-card>
+                @for (step of firstSteps(); track step.title) {
+                  <a
+                    ui-list-row
+                    [routerLink]="step.link"
+                    [icon]="step.done ? 'check' : 'plus'"
+                    [title]="step.title"
+                    [value]="step.done ? 'Done' : null"
+                    [chevron]="!step.done"
+                  ></a>
+                }
+              </ui-card>
+            </ui-section>
+          }
           @if (toDo().length) {
-            <ui-card aria-label="Still to do">
-              <ui-section-head title="Still to do" />
-              @for (item of toDo(); track item.title) {
-                <a
-                  ui-list-row
-                  [routerLink]="item.link"
-                  [title]="item.title"
-                  [detail]="item.detail"
-                  chevron
-                ></a>
-              }
-            </ui-card>
+            <ui-section title="Still to do" aria-label="Still to do">
+              <ui-card>
+                @for (item of toDo(); track item.title) {
+                  <a
+                    ui-list-row
+                    [routerLink]="item.link"
+                    [title]="item.title"
+                    [detail]="item.detail"
+                    chevron
+                  ></a>
+                }
+              </ui-card>
+            </ui-section>
           }
         }
 
@@ -285,6 +302,23 @@ export class TripHome {
   protected readonly alerts = signal<TripAlert[]>([]);
   protected readonly proposals = signal<Proposal[]>([]);
   private readonly roster = signal<RosterPlayer[]>([]);
+  /** Items on the itinerary (a draft trip's Home); null until read. */
+  private readonly itineraryCount = signal<number | null>(null);
+
+  /**
+   * A new trip's first steps: players, rounds, the itinerary. Each opens its page and ticks
+   * itself off; once all three are done the card goes. Empty until the trip has been read.
+   */
+  protected readonly firstSteps = computed(() => {
+    const items = this.itineraryCount();
+    if (items === null || this.loading()) return [];
+    const steps = [
+      { title: 'Add players', link: '/trip/people', done: this.roster().length > 1 },
+      { title: 'Add rounds', link: '/trip/courses', done: this.rows().length > 0 },
+      { title: 'Add itinerary', link: '/trip/itinerary', done: items > 0 },
+    ];
+    return steps.every((s) => s.done) ? [] : steps;
+  });
 
   // The alert composer.
   protected readonly composing = signal(false);
@@ -446,7 +480,7 @@ export class TripHome {
         pos: `${all.findIndex((o) => o.toPar === p.toPar) + 1}`,
         name: p.name,
         value: toParText(p.toPar),
-        thru: result.state === 'final' ? 'F' : `${p.thru}`,
+        thru: thruText(result, p.thru),
         under: (p.toPar ?? 0) < 0,
         me: p.id === me,
       }));
@@ -525,12 +559,14 @@ export class TripHome {
   }
 
   private async loadOrganizer(tripId: string, draft: boolean): Promise<void> {
-    const [proposals, roster] = await Promise.all([
+    const [proposals, roster, items] = await Promise.all([
       this.data.proposals(tripId).catch(() => [] as Proposal[]),
       draft ? this.data.roster(tripId).catch(() => [] as RosterPlayer[]) : Promise.resolve([]),
+      draft ? this.data.itinerary(tripId).catch(() => null) : Promise.resolve(null),
     ]);
     this.proposals.set(proposals);
     this.roster.set(roster);
+    this.itineraryCount.set(items === null ? null : items.length);
   }
 
   /**

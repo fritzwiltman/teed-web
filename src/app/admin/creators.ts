@@ -7,7 +7,7 @@ import {
   UiField,
   UiHeaderBand,
   UiListRow,
-  UiSectionHead,
+  UiSection,
   UiSheet,
   UiSkeleton,
 } from '../core/ui';
@@ -19,43 +19,50 @@ import { AdminData, AdminError, TripCreator } from './data';
  */
 @Component({
   selector: 'app-creators',
-  imports: [UiButton, UiCard, UiField, UiHeaderBand, UiListRow, UiSectionHead, UiSheet, UiSkeleton],
+  imports: [UiButton, UiCard, UiField, UiHeaderBand, UiListRow, UiSection, UiSheet, UiSkeleton],
   template: `
-    <ui-header-band title="Trip creators" back="/you" [backLabel]="me()?.display_name || 'You'" />
+    <ui-header-band title="Trip creators" back="/profile" backLabel="Profile" />
     <main class="content">
       @if (error(); as text) {
         <p class="error-text" role="alert">{{ text }}</p>
       }
       @if (creators(); as list) {
-        <ui-card aria-label="Trip creators">
-          <ui-section-head title="Trip creators" [note]="'' + list.length" />
-          @for (c of list; track c.id) {
-            <ui-list-row [title]="c.name" [detail]="detail(c)">
-              @if (!c.claimed_at) {
-                <button ui-button size="small" type="button" [disabled]="busy()" (click)="text(c)">
-                  {{ copied() === c.id ? 'Copied' : 'Text invite' }}
+        <ui-section title="Trip creators" [note]="'' + list.length" aria-label="Trip creators">
+          <ui-card>
+            @for (c of list; track c.id) {
+              <ui-list-row [title]="c.name" [detail]="detail(c)">
+                @if (!c.claimed_at) {
+                  <button
+                    ui-button
+                    size="small"
+                    type="button"
+                    [disabled]="busy()"
+                    (click)="text(c)"
+                  >
+                    {{ copied() === c.id ? 'Copied' : 'Text invite' }}
+                  </button>
+                }
+                <button
+                  ui-button
+                  size="small"
+                  variant="outline"
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="remove(c)"
+                >
+                  Remove
                 </button>
-              }
-              <button
-                ui-button
-                size="small"
-                variant="outline"
-                type="button"
-                [disabled]="busy()"
-                (click)="remove(c)"
-              >
-                Remove
-              </button>
-            </ui-list-row>
-          }
-          <button
-            ui-list-row
-            type="button"
-            icon="plus"
-            title="Add a trip creator"
-            (click)="startAdd()"
-          ></button>
-        </ui-card>
+              </ui-list-row>
+            }
+            <button
+              ui-list-row
+              type="button"
+              icon="plus"
+              title="Add a trip creator"
+              (click)="startAdd()"
+            ></button>
+          </ui-card>
+        </ui-section>
       } @else if (!error()) {
         <ui-skeleton shape="block" height="130px" />
       }

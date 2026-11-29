@@ -14,6 +14,7 @@ import {
   BoardTable,
   Holes,
   RoundInput,
+  RoundResult,
   SettleUp,
   roundBoard,
   roundNets,
@@ -35,10 +36,11 @@ import {
   UiHeaderBand,
   UiListRow,
   UiLogo,
-  UiSectionHead,
+  UiSection,
   UiSkeleton,
   UiTabBar,
 } from '../core/ui';
+import { HoleCardSheet } from './hole-card-sheet';
 
 /** What the `spectate` function returns: the trip's header and its rounds, nothing else. */
 export interface SpectatorView {
@@ -155,6 +157,7 @@ const seen = new Map<string, SpectatorView>();
 @Component({
   selector: 'app-watch',
   imports: [
+    HoleCardSheet,
     UiBoard,
     UiCard,
     UiChip,
@@ -164,7 +167,7 @@ const seen = new Map<string, SpectatorView>();
     UiHeaderBand,
     UiListRow,
     UiLogo,
-    UiSectionHead,
+    UiSection,
     UiSkeleton,
     UiTabBar,
   ],
@@ -190,15 +193,16 @@ const seen = new Map<string, SpectatorView>();
                     [rows]="t.table.rows"
                   />
                   @if (t.settle; as s) {
-                    <ui-card aria-label="Trip settle up">
-                      <ui-section-head title="Settle up" />
-                      @for (line of s.nets; track line.name) {
-                        <ui-list-row [title]="line.name" [value]="line.text" />
-                      }
-                      @for (payment of s.payments; track payment) {
-                        <ui-list-row [title]="payment" />
-                      }
-                    </ui-card>
+                    <ui-section title="Settle up" aria-label="Trip settle up">
+                      <ui-card>
+                        @for (line of s.nets; track line.name) {
+                          <ui-list-row [title]="line.name" [value]="line.text" />
+                        }
+                        @for (payment of s.payments; track payment) {
+                          <ui-list-row [title]="payment" />
+                        }
+                      </ui-card>
+                    </ui-section>
                   }
                 }
               } @else if (board(); as b) {
@@ -208,23 +212,33 @@ const seen = new Map<string, SpectatorView>();
                   [valueColumn]="b.table.valueColumn"
                   [rows]="b.table.rows"
                   [live]="b.live"
+                  tappable
+                  (rowTapped)="openCard(b.result, b.table.rows[$event]?.name)"
+                />
+                <app-hole-card-sheet
+                  [(open)]="cardOpen"
+                  [round]="b.result"
+                  [title]="'Round ' + b.result.number + ' · ' + b.title"
+                  [player]="cardFor()"
                 />
                 @for (match of b.matches; track match.key) {
                   <ui-game-card [title]="match.title" [rows]="match.rows" />
                 }
                 @if (b.settle; as s) {
-                  <ui-card aria-label="Settle up">
-                    <ui-section-head
-                      title="Settle up"
-                      [note]="b.final ? 'Final' : 'If it ended now'"
-                    />
-                    @for (line of s.nets; track line.name) {
-                      <ui-list-row [title]="line.name" [value]="line.text" />
-                    }
-                    @for (payment of s.payments; track payment) {
-                      <ui-list-row [title]="payment" />
-                    }
-                  </ui-card>
+                  <ui-section
+                    title="Settle up"
+                    [note]="b.final ? 'Final' : 'If it ended now'"
+                    aria-label="Settle up"
+                  >
+                    <ui-card>
+                      @for (line of s.nets; track line.name) {
+                        <ui-list-row [title]="line.name" [value]="line.text" />
+                      }
+                      @for (payment of s.payments; track payment) {
+                        <ui-list-row [title]="payment" />
+                      }
+                    </ui-card>
+                  </ui-section>
                 }
               } @else {
                 <ui-card pad><p>No scores yet.</p></ui-card>
@@ -247,19 +261,23 @@ const seen = new Map<string, SpectatorView>();
               }
             }
             @if (v.rounds.length) {
-              <ui-card aria-label="Rounds">
-                <ui-section-head title="Rounds" />
-                @for (r of v.rounds; track r.id) {
-                  <ui-list-row
-                    [title]="
-                      'R' + r.round_number + ' · ' + (r.course?.short_name || r.course?.name || '')
-                    "
-                    [detail]="detail(r)"
-                  >
-                    <ui-chip>{{ status(r) }}</ui-chip>
-                  </ui-list-row>
-                }
-              </ui-card>
+              <ui-section title="Rounds" aria-label="Rounds">
+                <ui-card>
+                  @for (r of v.rounds; track r.id) {
+                    <ui-list-row
+                      [title]="
+                        'R' +
+                        r.round_number +
+                        ' · ' +
+                        (r.course?.short_name || r.course?.name || '')
+                      "
+                      [detail]="detail(r)"
+                    >
+                      <ui-chip>{{ status(r) }}</ui-chip>
+                    </ui-list-row>
+                  }
+                </ui-card>
+              </ui-section>
             } @else {
               <ui-card pad
                 ><p>{{ empty() }}</p></ui-card
@@ -373,11 +391,21 @@ export class Watch {
         `Round ${found.round.round_number}`,
       table: roundBoard(found.result) as BoardTable,
       matches: matchCards(found.result).map((m) => ({ ...m, title: formatName(m.key) })),
+      result: found.result,
       settle: (nets && settleUp(nets, this.names())) as SettleUp | null,
       live: found.result.state === 'live',
       final: found.result.state === 'final',
     };
   });
+
+  /** The hole-by-hole card, and whose row opened it. */
+  protected readonly cardOpen = signal(false);
+  protected readonly cardFor = signal<string | null>(null);
+
+  protected openCard(round: RoundResult, name: string | undefined): void {
+    this.cardFor.set(round.players.find((p) => p.name === name)?.id ?? null);
+    this.cardOpen.set(true);
+  }
 
   /** The trip's board, every round added up. */
   protected readonly trip = computed<{ table: BoardTable; settle: SettleUp | null } | null>(() => {

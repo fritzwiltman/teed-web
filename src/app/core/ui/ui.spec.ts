@@ -329,7 +329,7 @@ describe('ui-board', () => {
     expect(rows[0].querySelector('.value')?.classList.contains('under')).toBe(true);
     expect(rows[1].querySelector('.value')?.classList.contains('under')).toBe(false);
     expect(rows[1].classList.contains('me')).toBe(true);
-    expect(el.querySelector('caption ui-live-dot')).toBeTruthy();
+    expect(el.querySelector('.head h2 ui-live-dot')).toBeTruthy();
   });
 });
 

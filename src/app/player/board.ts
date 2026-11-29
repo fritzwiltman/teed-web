@@ -12,7 +12,7 @@ import {
   UiConfirmSheet,
   UiGameCard,
   UiListRow,
-  UiSectionHead,
+  UiSection,
   UiSkeleton,
 } from '../core/ui';
 import {
@@ -26,6 +26,7 @@ import {
   tripBoard,
   tripNets,
 } from '../scoring';
+import { HoleCardSheet } from './hole-card-sheet';
 import { TripHeader } from './trip-header';
 
 /** Which board is on show: a round's id, or the whole trip. */
@@ -61,6 +62,7 @@ export function settleFor(
 @Component({
   selector: 'app-board',
   imports: [
+    HoleCardSheet,
     TripHeader,
     UiBadge,
     UiBoard,
@@ -70,7 +72,7 @@ export function settleFor(
     UiConfirmSheet,
     UiGameCard,
     UiListRow,
-    UiSectionHead,
+    UiSection,
     UiSkeleton,
   ],
   template: `
@@ -87,16 +89,17 @@ export function settleFor(
         @if (round(); as r) {
           @if (r.result.state === 'complete') {
             @if (sessions.canManage()) {
-              <ui-card pad aria-label="Finalize">
-                <ui-section-head title="All scores are in" />
-                <p class="detail">Check it, then make it official</p>
-                <button ui-button type="button" [busy]="finalizing()" (click)="finalize(r)">
-                  {{ finalizing() ? 'Finalizing…' : 'Finalize' }}
-                </button>
-                @if (error(); as text) {
-                  <p class="error-text" role="alert">{{ text }}</p>
-                }
-              </ui-card>
+              <ui-section title="All scores are in" aria-label="Finalize">
+                <ui-card pad>
+                  <p class="detail">Check it, then make it official</p>
+                  <button ui-button type="button" [busy]="finalizing()" (click)="finalize(r)">
+                    {{ finalizing() ? 'Finalizing…' : 'Finalize' }}
+                  </button>
+                  @if (error(); as text) {
+                    <p class="error-text" role="alert">{{ text }}</p>
+                  }
+                </ui-card>
+              </ui-section>
             } @else {
               <ui-badge stage="complete" class="status" />
             }
@@ -107,6 +110,14 @@ export function settleFor(
             [valueColumn]="table().valueColumn"
             [rows]="table().rows"
             [live]="r.result.state === 'live'"
+            tappable
+            (rowTapped)="openCard(r, $event)"
+          />
+          <app-hole-card-sheet
+            [(open)]="cardOpen"
+            [round]="r.result"
+            [title]="'Round ' + r.row.round_number + ' · ' + title(r)"
+            [player]="cardFor()"
           />
           @for (match of matches(); track match.title) {
             <ui-game-card [title]="match.title" [note]="match.note" [rows]="match.rows" />
@@ -121,18 +132,19 @@ export function settleFor(
         }
 
         @if (settle(); as s) {
-          <ui-card aria-label="Settle up">
-            <ui-section-head title="Settle up" [note]="settleNote()" />
-            @for (line of s.nets; track line.name) {
-              <ui-list-row [title]="line.name" [value]="line.text" />
-            }
-            @for (payment of s.payments; track payment) {
-              <ui-list-row [title]="payment" />
-            }
-            @if (!s.payments.length) {
-              <ui-list-row title="All square" />
-            }
-          </ui-card>
+          <ui-section title="Settle up" [note]="settleNote()" aria-label="Settle up">
+            <ui-card>
+              @for (line of s.nets; track line.name) {
+                <ui-list-row [title]="line.name" [value]="line.text" />
+              }
+              @for (payment of s.payments; track payment) {
+                <ui-list-row [title]="payment" />
+              }
+              @if (!s.payments.length) {
+                <ui-list-row title="All square" />
+              }
+            </ui-card>
+          </ui-section>
         }
 
         @if (round(); as r) {
@@ -183,6 +195,9 @@ export class Board {
   protected readonly finalizing = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly reopening = signal(false);
+  /** The hole-by-hole card, and whose row opened it. */
+  protected readonly cardOpen = signal(false);
+  protected readonly cardFor = signal<string | null>(null);
 
   protected readonly views = computed(() => this.rounds.for(this.session()?.trip.id));
   protected readonly shown = computed<Shown>(() => {
@@ -275,6 +290,13 @@ export class Board {
     const done = await this.rounds.finalize(r.row.id);
     if (!done) this.error.set("Couldn't finalize the round. Check your signal and try again.");
     this.finalizing.set(false);
+  }
+
+  /** A player's row on the round's board: the group's card, hole by hole. */
+  protected openCard(r: RoundView, row: number): void {
+    const name = this.table().rows[row]?.name;
+    this.cardFor.set(r.result.players.find((p) => p.name === name)?.id ?? null);
+    this.cardOpen.set(true);
   }
 
   /** Sets a final round back to live so a score can be corrected. */

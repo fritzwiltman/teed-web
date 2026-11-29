@@ -5,13 +5,15 @@ import {
   computed,
   input,
   model,
+  output,
 } from '@angular/core';
 import { UiLiveDot } from './feedback';
 import { IconName, UiIcon } from './icon';
 
 /**
- * A round's course: the photo with the course name over it, an optional LIVE pill, a row of
- * chips (put ui-chip elements inside), then anything else you put inside.
+ * A round's course: the photo on top (when there is one) with the course name over its foot and
+ * an optional LIVE pill at its top left, then a row of chips (put ui-chip elements inside), then
+ * anything else you put inside.
  */
 @Component({
   selector: 'ui-course-card',
@@ -84,10 +86,11 @@ import { IconName, UiIcon } from './icon';
     h2 {
       font-size: 26px;
     }
+    /* Top left on the photo, above the course name. */
     .live {
       position: absolute;
       top: var(--s3);
-      right: var(--s3);
+      left: var(--s4);
       z-index: 1;
       display: inline-flex;
       align-items: center;
@@ -258,17 +261,22 @@ export interface BoardRow {
   imports: [UiLiveDot],
   host: { '[class.mini]': 'mini()', '[class.wide]': '!!columns()', '[class.plain]': 'plain()' },
   template: `
-    <table>
-      <caption>
+    <div class="head">
+      <h2>
         @if (live()) {
           <ui-live-dot />
         }
+        {{ title() }}
+      </h2>
+      @if (note()) {
+        <span class="note">{{ note() }}</span>
+      }
+    </div>
+    <table>
+      <caption>
         {{
           title()
         }}
-        @if (note()) {
-          <span class="note">{{ note() }}</span>
-        }
       </caption>
       <thead>
         <tr>
@@ -288,12 +296,23 @@ export interface BoardRow {
       </thead>
       <tbody>
         @for (row of rows(); track $index) {
-          <tr [class.me]="row.me">
+          <tr [class.me]="row.me" [class.tap]="tappable()" (click)="tap($index)">
             @if (!plain()) {
               <td class="pos">{{ row.pos }}</td>
             }
             <td class="name">
-              {{ row.name }}
+              @if (tappable()) {
+                <button
+                  type="button"
+                  class="name-tap"
+                  [attr.aria-label]="row.name + '’s card'"
+                  (click)="$event.stopPropagation(); tap($index)"
+                >
+                  {{ row.name }}
+                </button>
+              } @else {
+                {{ row.name }}
+              }
               @if (row.detail) {
                 <span class="sub">{{ row.detail }}</span>
               }
@@ -319,30 +338,52 @@ export interface BoardRow {
   `,
   styles: `
     :host {
-      display: block;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    /* The heading above the card, as ui-section-head draws it. */
+    .head {
+      display: flex;
+      align-items: baseline;
+      gap: var(--s3);
+      padding: 0 var(--s1);
+    }
+    h2 {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: var(--s2);
+      font-size: 24px;
+      letter-spacing: -0.3px;
+    }
+    .head .note {
+      flex: none;
+      white-space: nowrap;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
       background: var(--card);
       border-radius: var(--radius-card);
       box-shadow: var(--shadow-card);
       overflow: hidden;
     }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-    }
+    /* The card's name for screen readers; the heading above shows it. */
     caption {
-      padding: var(--s3) var(--s4) var(--s1);
-      text-align: left;
-      font: 700 20px var(--font-heading);
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
-    caption .note {
-      float: right;
-      margin-top: 4px;
-      font: 500 14px var(--font-body);
-      color: var(--muted);
-    }
-    caption ui-live-dot {
-      margin-right: 6px;
-      vertical-align: 3px;
+    thead th {
+      padding-top: var(--s3);
     }
     th {
       padding: var(--s1) var(--s2);
@@ -357,6 +398,21 @@ export interface BoardRow {
       padding: 0 var(--s2);
       height: 48px;
       border-top: 1px solid var(--line);
+    }
+    tr.tap {
+      cursor: pointer;
+    }
+    .name-tap {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    tr.tap:active td {
+      background: var(--line);
     }
     :host(.mini) td {
       height: 40px;
@@ -432,6 +488,13 @@ export class UiBoard {
   readonly nameLabel = input('Player');
   readonly live = input(false, { transform: booleanAttribute });
   readonly mini = input(false, { transform: booleanAttribute });
+  /** Each row opens something (a player's hole-by-hole card): emits `rowTapped` with its index. */
+  readonly tappable = input(false, { transform: booleanAttribute });
+  readonly rowTapped = output<number>();
+
+  protected tap(index: number): void {
+    if (this.tappable()) this.rowTapped.emit(index);
+  }
 }
 
 /** One label / value line of a game card. */
@@ -454,7 +517,7 @@ export interface GameRow {
         <span class="note">{{ note() }}</span>
       }
     </div>
-    <dl>
+    <dl class="card">
       @for (row of rows(); track $index) {
         <div>
           <dt>{{ row.label }}</dt>
@@ -465,32 +528,44 @@ export interface GameRow {
   `,
   styles: `
     :host {
-      display: block;
-      background: var(--card);
-      border-radius: var(--radius-card);
-      box-shadow: var(--shadow-card);
-      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
     }
+    /* The heading above the card, as ui-section-head draws it. */
     .head {
       display: flex;
       align-items: baseline;
       justify-content: space-between;
       gap: var(--s3);
-      padding: var(--s3) var(--s4) var(--s2);
+      padding: 0 var(--s1);
+    }
+    h2 {
+      min-width: 0;
+      font-size: 24px;
+      letter-spacing: -0.3px;
     }
     .note {
+      flex: none;
+      white-space: nowrap;
       font-size: 14px;
       font-weight: 500;
       color: var(--muted);
     }
-    dl {
+    .card {
       margin: 0;
+      background: var(--card);
+      border-radius: var(--radius-card);
+      box-shadow: var(--shadow-card);
+      overflow: hidden;
     }
     dl > div {
       display: flex;
       justify-content: space-between;
       gap: var(--s4);
       padding: var(--s3) var(--s4);
+    }
+    dl > div + div {
       border-top: 1px solid var(--line);
     }
     dt {
@@ -749,4 +824,185 @@ export class UiAlertCard {
   protected readonly heading = computed(() =>
     [LEVEL_NAMES[this.level()], this.from()].filter(Boolean).join(' · '),
   );
+}
+
+/** A player's hole on the hole-by-hole card. */
+export interface HoleCardCellView {
+  strokes: string;
+  dots: number;
+  pickedUp: boolean;
+  note: string;
+  /** Under par: drawn in red. */
+  under?: boolean;
+}
+
+/**
+ * The group's whole card, hole by hole: a row per hole (Out, In and Total rows bold), a column
+ * per player. Each cell is the strokes with the strokes received as dots, "PU" for a pickup, and
+ * a small line for what a game made of the hole; under par is red. `highlight` tints one
+ * player's column. With `tappable`, a hole's row is a button that emits `holeTapped` (the
+ * scorecard goes to that hole).
+ */
+@Component({
+  selector: 'ui-hole-card',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <table>
+      <thead>
+        <tr>
+          <th scope="col" class="hole">Hole</th>
+          <th scope="col" class="par">Par</th>
+          @for (name of players(); track $index) {
+            <th scope="col" [class.on]="$index === highlight()">{{ name }}</th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of rows(); track row.label) {
+          <tr [class.total]="row.total">
+            <th scope="row" class="hole">
+              @if (tappable() && row.hole) {
+                <button
+                  type="button"
+                  [attr.aria-label]="'Hole ' + row.label"
+                  (click)="holeTapped.emit(row.hole)"
+                >
+                  {{ row.label }}
+                </button>
+              } @else {
+                {{ row.label }}
+              }
+            </th>
+            <td class="par">{{ row.par }}</td>
+            @for (cell of row.cells; track $index) {
+              <td [class.on]="$index === highlight()">
+                <span class="strokes" [class.under]="cell.under">
+                  {{ cell.strokes }}
+                  @if (cell.dots) {
+                    <span class="dots" [attr.aria-label]="cell.dots + ' strokes received'">{{
+                      dotText(cell.dots)
+                    }}</span>
+                  }
+                  @if (cell.pickedUp) {
+                    <span class="pu">PU</span>
+                  }
+                </span>
+                @if (cell.note) {
+                  <span class="note">{{ cell.note }}</span>
+                }
+              </td>
+            }
+          </tr>
+        }
+      </tbody>
+    </table>
+  `,
+  styles: `
+    :host {
+      display: block;
+      overflow-x: auto;
+      border-radius: var(--radius-card);
+      background: var(--card);
+      box-shadow: var(--shadow-card);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-variant-numeric: tabular-nums;
+    }
+    th,
+    td {
+      padding: var(--s2);
+      text-align: center;
+      white-space: nowrap;
+    }
+    .hole button {
+      min-width: var(--tap);
+      min-height: 36px;
+      margin: -6px 0 -6px -8px;
+      padding: 0 8px;
+      border: 0;
+      background: none;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    thead th {
+      position: sticky;
+      top: 0;
+      background: var(--card);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink-2);
+    }
+    tbody tr + tr th,
+    tbody tr + tr td {
+      border-top: 1px solid var(--line);
+    }
+    .hole {
+      padding-left: var(--s4);
+      text-align: left;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .par {
+      color: var(--muted);
+    }
+    .strokes {
+      font: 700 20px var(--font-heading);
+    }
+    .strokes.under {
+      color: var(--red);
+    }
+    .dots {
+      margin-left: 2px;
+      font-size: 9px;
+      letter-spacing: 1px;
+      vertical-align: super;
+      color: var(--accent);
+    }
+    .pu {
+      margin-left: 3px;
+      font: 700 11px var(--font-body);
+      color: var(--muted);
+    }
+    .note {
+      display: block;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+    tr.total th,
+    tr.total td {
+      background: var(--bg);
+      color: var(--ink);
+      font-weight: 700;
+    }
+    .on {
+      background: var(--me-row);
+    }
+    tr.total .on {
+      background: var(--me-row);
+    }
+  `,
+})
+export class UiHoleCard {
+  readonly players = input.required<string[]>();
+  readonly rows = input.required<
+    {
+      hole?: number | null;
+      label: string;
+      par: string;
+      total: boolean;
+      cells: HoleCardCellView[];
+    }[]
+  >();
+  readonly highlight = input<number | null>(null);
+  readonly tappable = input(false, { transform: booleanAttribute });
+  readonly holeTapped = output<number>();
+
+  protected dotText(n: number): string {
+    return '●'.repeat(Math.min(n, 3));
+  }
 }
