@@ -60,22 +60,41 @@ function positions<T>(sorted: T[], value: (row: T) => number): string[] {
   });
 }
 
-/** A round's board: Gross, Net, To par, Thru, then a column per game. Best net to par first. */
+/** "F" once a player has every hole in play, else how many they have: "7". "–" before any. */
+export function thruText(round: RoundResult, thru: number): string {
+  if (!thru) return '–';
+  return thru >= round.holes.length ? 'F' : String(thru);
+}
+
+/**
+ * A round's board, best net to par first.
+ *
+ * In play: Gross, Net, To par, Thru, then a column per game. A player who has finished reads "F".
+ * Finished (every score in, or final), tour style: Gross, To par, "F", then a column per game
+ * (points for a points game, money or bets for a match). No Net column: To par says it.
+ */
 export function roundBoard(round: RoundResult, me?: string | null): BoardTable {
+  const finished = round.state === 'complete' || round.state === 'final';
   const playing = round.players.filter((p) => p.thru > 0 && p.toPar != null);
   const waiting = round.players.filter((p) => !(p.thru > 0 && p.toPar != null));
   playing.sort((a, b) => a.toPar! - b.toPar!);
   const pos = positions(playing, (p) => p.toPar!);
   const cells = (p: (typeof round.players)[number]) => [
     p.thru ? String(p.gross) : '–',
-    p.thru && p.net != null ? String(p.net) : '–',
+    ...(finished ? [] : [p.thru && p.net != null ? String(p.net) : '–']),
     p.thru ? toParText(p.toPar) : '–',
-    p.thru ? String(p.thru) : '–',
+    thruText(round, p.thru),
     ...round.games.map((g) => (g.holesCounted ? gameCell(g.unit, g.total[p.id] ?? 0) : '–')),
   ];
   return {
-    columns: ['Gross', 'Net', 'To par', 'Thru', ...round.games.map((g) => g.label)],
-    valueColumn: 2,
+    columns: [
+      'Gross',
+      ...(finished ? [] : ['Net']),
+      'To par',
+      'Thru',
+      ...round.games.map((g) => g.label),
+    ],
+    valueColumn: finished ? 1 : 2,
     rows: [
       ...playing.map((p, i) => ({
         pos: pos[i],

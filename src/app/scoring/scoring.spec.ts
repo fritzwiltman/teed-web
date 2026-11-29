@@ -26,6 +26,7 @@ import {
   splitNine,
   strokesByHole,
   strokesReceived,
+  thruText,
   toParText,
   tripBoard,
   tripNets,
@@ -208,14 +209,15 @@ describe('net stroke play: Southern Pines 2026, Monday at Pine Needles', () => {
     expect(NAMES.map((n) => p[n].net)).toEqual([87, 82, 90, 93]);
   });
 
-  it('draws the board best net first', () => {
+  it('draws the finished board tour style, best net first: gross, to par and "F"', () => {
     const board = roundBoard(scoreRound(input(NINETY)), 'Fritz');
-    expect(board.columns).toEqual(['Gross', 'Net', 'To par', 'Thru']);
+    expect(board.columns).toEqual(['Gross', 'To par', 'Thru']);
+    expect(board.valueColumn).toBe(1);
     expect(board.rows.map((r) => [r.pos, r.name, ...r.cells])).toEqual([
-      ['1', 'Von', '82', '82', '+11', '18'],
-      ['2', 'Fritz', '98', '87', '+16', '18'],
-      ['3', 'Matt', '112', '88', '+17', '18'],
-      ['4', 'Charlie', '105', '91', '+20', '18'],
+      ['1', 'Von', '82', '+11', 'F'],
+      ['2', 'Fritz', '98', '+16', 'F'],
+      ['3', 'Matt', '112', '+17', 'F'],
+      ['4', 'Charlie', '105', '+20', 'F'],
     ]);
     expect(board.rows.map((r) => r.me)).toEqual([false, true, false, false]);
   });
@@ -410,12 +412,31 @@ describe('a full 18 of the 9-point game, worked by hand', () => {
 
   it('puts the points on the board', () => {
     const board = roundBoard(round, 'dad');
-    expect(board.columns).toEqual(['Gross', 'Net', 'To par', 'Thru', 'Pts']);
+    // Finished: no Net column, "F" for thru, and the points game shows its points.
+    expect(board.columns).toEqual(['Gross', 'To par', 'Thru', 'Pts']);
     expect(board.rows.map((r) => [r.pos, r.name, ...r.cells])).toEqual([
-      ['1', 'Fritz', '82', '82', '+10', '18', '60'],
-      ['2', 'Dad', '96', '86', '+14', '18', '52'],
-      ['3', 'Brother', '87', '87', '+15', '18', '50'],
+      ['1', 'Fritz', '82', '+10', 'F', '60'],
+      ['2', 'Dad', '96', '+14', 'F', '52'],
+      ['3', 'Brother', '87', '+15', 'F', '50'],
     ]);
+  });
+
+  it('in play the board keeps Net and counts holes; a player who has finished reads "F"', () => {
+    // Brother has not scored the 18th yet.
+    const live = scoreRound(
+      ninePointRound({
+        scores: scoresFor(holesInPlay('18', FLAT), (id, h) => id === 'bro' && h === 18),
+      }),
+    );
+    const board = roundBoard(live);
+    expect(board.columns).toEqual(['Gross', 'Net', 'To par', 'Thru', 'Pts']);
+    expect(board.valueColumn).toBe(2);
+    expect(Object.fromEntries(board.rows.map((r) => [r.name, r.cells[3]]))).toEqual({
+      Fritz: 'F',
+      Dad: 'F',
+      Brother: '17',
+    });
+    expect(thruText(live, 0)).toBe('–');
   });
 
   it('other point values: 25¢ and $1', () => {
@@ -842,10 +863,10 @@ describe('tees per player', () => {
       ['Dad', 92, 79, 8],
       ['Brother', 71, 71, 0],
     ]);
-    expect(roundBoard(round).rows.map((r) => [r.pos, r.name, ...r.cells.slice(0, 3)])).toEqual([
-      ['1', 'Brother', '71', '71', 'E'],
-      ['T2', 'Fritz', '79', '79', '+8'],
-      ['T2', 'Dad', '92', '79', '+8'],
+    expect(roundBoard(round).rows.map((r) => [r.pos, r.name, ...r.cells.slice(0, 2)])).toEqual([
+      ['1', 'Brother', '71', 'E'],
+      ['T2', 'Fritz', '79', '+8'],
+      ['T2', 'Dad', '92', '+8'],
     ]);
     // Hole 18 is a par 3 for Fritz and Brother and a par 4 for Dad; the game compares strokes.
     expect(round.holes[17].parFor).toEqual({ me: 3, dad: 4, bro: 3 });

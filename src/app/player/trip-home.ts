@@ -27,7 +27,7 @@ import {
   UiSheet,
   UiSkeleton,
 } from '../core/ui';
-import { nextHole, toParText } from '../scoring';
+import { nextHole, thruText, toParText } from '../scoring';
 import { TripHeader } from './trip-header';
 
 interface RoundRow {
@@ -480,7 +480,7 @@ export class TripHome {
         pos: `${all.findIndex((o) => o.toPar === p.toPar) + 1}`,
         name: p.name,
         value: toParText(p.toPar),
-        thru: result.state === 'final' ? 'F' : `${p.thru}`,
+        thru: thruText(result, p.thru),
         under: (p.toPar ?? 0) < 0,
         me: p.id === me,
       }));

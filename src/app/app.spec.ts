@@ -1405,11 +1405,11 @@ describe('App', () => {
       });
       expect(
         [...el.querySelectorAll('ui-board thead th')].map((th) => th.textContent?.trim()),
-      ).toEqual(['Pos', 'Name', 'Gross', 'Net', 'To par', 'Thru', 'Nassau']);
-      // Brother 77, Fritz 89 less 6.
+      ).toEqual(['Pos', 'Name', 'Gross', 'To par', 'Thru', 'Nassau']);
+      // Every score is in, so the board is tour style. Brother 77; Fritz 89 less 6 is +11.
       expect(cells(el)).toEqual([
-        ['1', 'Brother', '77', '77', '+5', '18', '−$5.00'],
-        ['2', 'Fritz', '89', '83', '+11', '18', '+$5.00'],
+        ['1', 'Brother', '77', '+5', 'F', '−$5.00'],
+        ['2', 'Fritz', '89', '+11', 'F', '+$5.00'],
       ]);
       const card = el.querySelector('ui-game-card')!;
       expect([...card.querySelectorAll('dt, dd')].map((d) => d.textContent?.trim())).toEqual([
